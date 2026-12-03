@@ -193,19 +193,22 @@ bool page_open(const uint8_t *session_key, const uint8_t *nonce, const uint8_t *
 
 static const uint8_t ACK_TAG[3] = {0x41, 0x43, 0x4b};
 
-void page_ack_mac(const uint8_t *session_key, const uint8_t *nonce, uint8_t mac[MAC_LEN]) {
-  uint8_t material[SESSION_KEY_LEN + CRYPTO_NONCE_LEN + 3];
+void page_ack_mac(const uint8_t *session_key, const uint8_t *nonce, int8_t rssi, uint8_t mac[MAC_LEN]) {
+  uint8_t material[SESSION_KEY_LEN + CRYPTO_NONCE_LEN + 1 + 3];
+  uint8_t strength = (uint8_t)rssi;
   memcpy(material, session_key, SESSION_KEY_LEN);
   memcpy(material + SESSION_KEY_LEN, nonce, CRYPTO_NONCE_LEN);
-  memcpy(material + SESSION_KEY_LEN + CRYPTO_NONCE_LEN, ACK_TAG, 3);
+  material[SESSION_KEY_LEN + CRYPTO_NONCE_LEN] = strength;
+  memcpy(material + SESSION_KEY_LEN + CRYPTO_NONCE_LEN + 1, ACK_TAG, 3);
   uint8_t h[HASH_LEN];
   sha256(material, sizeof material, h);
   memcpy(mac, h, MAC_LEN);
 }
 
-bool page_ack_check(const uint8_t *session_key, const uint8_t *nonce, const uint8_t mac[MAC_LEN]) {
+bool page_ack_check(const uint8_t *session_key, const uint8_t *nonce, int8_t rssi,
+                    const uint8_t mac[MAC_LEN]) {
   uint8_t expect[MAC_LEN];
-  page_ack_mac(session_key, nonce, expect);
+  page_ack_mac(session_key, nonce, rssi, expect);
   return ct_eq(expect, MAC_LEN, mac, MAC_LEN);
 }
 

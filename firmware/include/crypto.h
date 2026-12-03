@@ -24,8 +24,9 @@ void page_seal(const uint8_t *session_key, const uint8_t *nonce, const uint8_t *
 bool page_open(const uint8_t *session_key, const uint8_t *nonce, const uint8_t *cipher, size_t n,
                const uint8_t mac[MAC_LEN], uint8_t *plaintext);
 
-void page_ack_mac(const uint8_t *session_key, const uint8_t *nonce, uint8_t mac[MAC_LEN]);
-bool page_ack_check(const uint8_t *session_key, const uint8_t *nonce, const uint8_t mac[MAC_LEN]);
+void page_ack_mac(const uint8_t *session_key, const uint8_t *nonce, int8_t rssi, uint8_t mac[MAC_LEN]);
+bool page_ack_check(const uint8_t *session_key, const uint8_t *nonce, int8_t rssi,
+                    const uint8_t mac[MAC_LEN]);
 
 void loc_req_mac(const uint8_t *session_key, const uint8_t *nonce, uint8_t mac[MAC_LEN]);
 bool loc_req_check(const uint8_t *session_key, const uint8_t *nonce, const uint8_t mac[MAC_LEN]);

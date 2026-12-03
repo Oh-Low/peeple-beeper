@@ -125,6 +125,8 @@ typedef struct {
   int menu_art_h;
   char sent_to[PAGE_FROM_MAX + 1];
   char sent_body[PAGE_BODY_MAX + 1];
+  int8_t ack_rssi;
+  bool ack_rssi_known;
   char loc_name[PAGE_FROM_MAX + 1];
   bool loc_busy;
   bool loc_holding;

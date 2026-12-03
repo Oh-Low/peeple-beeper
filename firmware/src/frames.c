@@ -138,8 +138,7 @@ bool frame_decode_page(const uint8_t *bytes, size_t len, page_payload_t *out) {
   return true;
 }
 
-static size_t encode_page_ack_like(uint8_t type, const page_ack_payload_t *p, uint8_t *out, size_t max) {
-  if (!p || !out || max < PAGE_ACK_LEN) return 0;
+static size_t encode_ack_head(uint8_t type, const page_ack_payload_t *p, uint8_t *out) {
   size_t o = 0;
   out[o++] = type;
   out[o++] = FRAME_VERSION;
@@ -150,39 +149,53 @@ static size_t encode_page_ack_like(uint8_t type, const page_ack_payload_t *p, ui
   memcpy(out + o, p->nonce, PAGE_NONCE_LEN);
   o += PAGE_NONCE_LEN;
   out[o++] = p->hop_ttl;
-  memcpy(out + o, p->mac, MAC_LEN);
-  return PAGE_ACK_LEN;
+  return o;
 }
 
-static bool decode_page_ack_like(uint8_t type, const uint8_t *bytes, size_t len, page_ack_payload_t *out) {
-  if (!bytes || !out || len != PAGE_ACK_LEN) return false;
+static bool decode_ack_head(uint8_t type, const uint8_t *bytes, page_ack_payload_t *out, size_t *o) {
   if (bytes[0] != type || bytes[1] != FRAME_VERSION) return false;
-  size_t o = 2;
-  memcpy(out->dest_id, bytes + o, NODE_ID_LEN);
-  o += NODE_ID_LEN;
-  memcpy(out->src_id, bytes + o, NODE_ID_LEN);
-  o += NODE_ID_LEN;
-  memcpy(out->nonce, bytes + o, PAGE_NONCE_LEN);
-  o += PAGE_NONCE_LEN;
-  out->hop_ttl = bytes[o++];
-  memcpy(out->mac, bytes + o, MAC_LEN);
+  *o = 2;
+  memcpy(out->dest_id, bytes + *o, NODE_ID_LEN);
+  *o += NODE_ID_LEN;
+  memcpy(out->src_id, bytes + *o, NODE_ID_LEN);
+  *o += NODE_ID_LEN;
+  memcpy(out->nonce, bytes + *o, PAGE_NONCE_LEN);
+  *o += PAGE_NONCE_LEN;
+  out->hop_ttl = bytes[(*o)++];
   return true;
 }
 
 size_t frame_encode_page_ack(const page_ack_payload_t *p, uint8_t *out, size_t max) {
-  return encode_page_ack_like(FRAME_PAGE_ACK, p, out, max);
+  if (!p || !out || max < PAGE_ACK_LEN) return 0;
+  size_t o = encode_ack_head(FRAME_PAGE_ACK, p, out);
+  out[o++] = (uint8_t)p->rssi;
+  memcpy(out + o, p->mac, MAC_LEN);
+  return PAGE_ACK_LEN;
 }
 
 bool frame_decode_page_ack(const uint8_t *bytes, size_t len, page_ack_payload_t *out) {
-  return decode_page_ack_like(FRAME_PAGE_ACK, bytes, len, out);
+  size_t o;
+  if (!bytes || !out || len != PAGE_ACK_LEN) return false;
+  if (!decode_ack_head(FRAME_PAGE_ACK, bytes, out, &o)) return false;
+  out->rssi = (int8_t)bytes[o++];
+  memcpy(out->mac, bytes + o, MAC_LEN);
+  return true;
 }
 
 size_t frame_encode_loc_req(const loc_req_payload_t *p, uint8_t *out, size_t max) {
-  return encode_page_ack_like(FRAME_LOC_REQ, p, out, max);
+  if (!p || !out || max < LOC_REQ_LEN) return 0;
+  size_t o = encode_ack_head(FRAME_LOC_REQ, p, out);
+  memcpy(out + o, p->mac, MAC_LEN);
+  return LOC_REQ_LEN;
 }
 
 bool frame_decode_loc_req(const uint8_t *bytes, size_t len, loc_req_payload_t *out) {
-  return decode_page_ack_like(FRAME_LOC_REQ, bytes, len, out);
+  size_t o;
+  if (!bytes || !out || len != LOC_REQ_LEN) return false;
+  if (!decode_ack_head(FRAME_LOC_REQ, bytes, out, &o)) return false;
+  out->rssi = 0;
+  memcpy(out->mac, bytes + o, MAC_LEN);
+  return true;
 }
 
 size_t frame_encode_loc(const loc_payload_t *p, uint8_t *out, size_t max) {
@@ -234,8 +247,10 @@ bool frame_set_hop_ttl(uint8_t *bytes, size_t len, uint8_t ttl) {
     return false;
   }
   if (bytes[1] != FRAME_VERSION) return false;
-  if (kind == FRAME_PAGE_ACK || kind == FRAME_LOC_REQ) {
+  if (kind == FRAME_PAGE_ACK) {
     if (len != PAGE_ACK_LEN) return false;
+  } else if (kind == FRAME_LOC_REQ) {
+    if (len != LOC_REQ_LEN) return false;
   } else if (kind == FRAME_LOC) {
     if (len != PAGE_FIXED + LOC_PLAIN_LEN) return false;
     if (bytes[PAGE_HOP_TTL_OFF + 1] != LOC_PLAIN_LEN) return false;

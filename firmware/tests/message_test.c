@@ -29,10 +29,15 @@ static void test_dest_decrypts_full(void) {
   n = take_sent(&b, frames, lens, TX_MAX);
   CHECK_EQ(n, 1, "one PAGE_ACK");
   CHECK_EQ(frame_type(frames[0], lens[0]), FRAME_PAGE_ACK, "ACK type");
+  page_ack_payload_t ack;
+  CHECK(frame_decode_page_ack(frames[0], lens[0], &ack), "decode ACK");
+  CHECK_EQ(ack.rssi, -30, "ACK carries the strength Bob heard");
 
   emu_hal_push_raw(&a.ram, frames[0], lens[0], -30);
   tick(&a);
   CHECK_EQ(message_status(&a.radio), MESSAGE_DELIVERED, "sender delivered");
+  int8_t heard = 0;
+  CHECK(message_ack_rssi(&a.radio, &heard) && heard == -30, "sender keeps Bob's strength");
 
   emu_hal_push_raw(&b.ram, g_saved_page, g_saved_page_len, -30);
   tick(&b);

@@ -1,6 +1,6 @@
 #include "sx1262_setup.h"
 
-/* 915 MHz, SF7, 125 kHz, 4/5, 64-symbol preamble. */
+/* 915 MHz, SF7, 125 kHz, 4/5, 12-symbol preamble. */
 static const uint8_t sx1262_setup_cmds[] = {
     2, 0x80, 0x00,
     /* 32 MHz TCXO is powered from DIO3. 1.8 V, 10 ms to start. */

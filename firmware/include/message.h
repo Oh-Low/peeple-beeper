@@ -39,6 +39,8 @@ typedef struct message_session {
   relay_cache_t relay;
   message_delivered_t delivered[PAGE_SEEN_MAX];
   int delivered_n;
+  int8_t ack_rssi;
+  bool ack_rssi_ok;
 } message_session_t;
 
 typedef void (*message_on_page_fn)(void *user, const page_t *page);

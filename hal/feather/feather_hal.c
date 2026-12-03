@@ -32,9 +32,24 @@ static uint8_t *display_buffer(void *ctx) {
   return display;
 }
 
+/* 24 fps. The glass needs time to settle its pixels, so faster updates look muddy. */
+#define DISPLAY_FRAME_MS 42u
+static uint32_t display_last_ms;
+static bool display_dirty;
+
+void feather_display_service(void) {
+  if (!display_dirty) return;
+  uint32_t now = board_now_ms();
+  if ((uint32_t)(now - display_last_ms) < DISPLAY_FRAME_MS) return;
+  display_last_ms = now;
+  display_dirty = false;
+  board_flush(display);
+}
+
 static void display_flush(void *ctx) {
   (void)ctx;
-  board_flush(display);
+  display_dirty = true;
+  feather_display_service();
 }
 
 static encoder_event_t encoder_poll(void *ctx) {

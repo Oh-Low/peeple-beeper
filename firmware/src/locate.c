@@ -334,7 +334,7 @@ static bool tx_attempt(locate_radio_t *loc, const hal_t *hal, identity_store_t *
   memcpy(req.nonce, nonce, PAGE_NONCE_LEN);
   req.hop_ttl = PAGE_HOP_TTL;
   loc_req_mac(contact->session_key, nonce, req.mac);
-  uint8_t frame[PAGE_ACK_LEN];
+  uint8_t frame[LOC_REQ_LEN];
   size_t n = frame_encode_loc_req(&req, frame, sizeof frame);
   if (!n) return false;
   if (!attempt_remember(&loc->attempt, nonce)) return false;

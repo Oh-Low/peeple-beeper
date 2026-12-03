@@ -309,6 +309,7 @@ static void send_page(screen_t *screen, const hal_t *hal, const uint8_t *dest, c
   else push_outbox(screen, dest, screen->sent_to, screen->sent_body, hal);
   screen->mode = SCREEN_SENDING;
   screen->sel = 0;
+  screen->ack_rssi_known = false;
 }
 
 static void retry_outbox(screen_t *screen, const hal_t *hal, int idx) {
@@ -1768,6 +1769,11 @@ static void draw_send_status(screen_t *screen, const hal_t *hal, uint8_t *buf) {
   if (screen->mode == SCREEN_SENT) {
     draw_status_line(buf, 30, "BEEP");
     draw_status_line(buf, 40, "SUCCESS!");
+    if (screen->ack_rssi_known) {
+      char strength[16];
+      snprintf(strength, sizeof strength, "%d dBm", (int)screen->ack_rssi);
+      draw_status_line(buf, 49, strength);
+    }
   } else if (screen->mode == SCREEN_FAILED) {
     draw_status_line(buf, 30, "CAN'T FIND");
     draw_status_line(buf, 40, "WILL TRY");
@@ -2365,6 +2371,11 @@ void screen_poll_send(screen_t *screen, const hal_t *hal) {
   message_status_t status = message_status(screen->radio);
   if (status != MESSAGE_DELIVERED && status != MESSAGE_FAILED) return;
   finish_outbox(screen, status == MESSAGE_DELIVERED ? OUTBOX_SENT : OUTBOX_FAILED, hal);
+  if (status == MESSAGE_DELIVERED) {
+    int8_t rssi = 0;
+    screen->ack_rssi_known = message_ack_rssi(screen->radio, &rssi);
+    screen->ack_rssi = rssi;
+  }
   message_clear_status(screen->radio);
   if (status == MESSAGE_FAILED) {
     if (screen->mode == SCREEN_SENDING) {
@@ -2394,6 +2405,7 @@ void screen_reset(screen_t *screen) {
   screen->has_compose_dest = false;
   screen->sent_to[0] = 0;
   screen->sent_body[0] = 0;
+  screen->ack_rssi_known = false;
   screen->loc_name[0] = 0;
   screen->track_name[0] = 0;
   screen->loc_busy = false;

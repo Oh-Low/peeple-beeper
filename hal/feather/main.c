@@ -10,6 +10,7 @@ int main(void) {
   beeper_init(&beeper);
   for (;;) {
     board_pump();
+    feather_display_service();
     beeper_tick(&beeper, &hal);
   }
 }

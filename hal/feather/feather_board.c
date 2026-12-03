@@ -52,7 +52,6 @@ static int sample_on;
 static int gps_run;
 static int radio_ok;
 static int radio_released;
-static int radio_full;
 static int compass_ok;
 static uint32_t vibe_until;
 static int vibe_on;
@@ -622,26 +621,20 @@ static void radio_wake(void) {
 
 static void radio_listen(void) {
   uint8_t standby[2];
+  uint8_t rx[4];
   radio_wake();
   standby[0] = 0x80;
   standby[1] = 0x00;
   if (!radio_write(standby, 2)) return;
-  if (radio_full) {
-    uint8_t rx[4] = {0x82, 0xFF, 0xFF, 0xFF};
-    radio_write(rx, 4);
-    return;
-  }
-  /* 28 ms listen, 32 ms sleep. */
-  uint8_t duty[7] = {0x94, 0x00, 0x07, 0x00, 0x00, 0x08, 0x00};
-  radio_write(duty, 7);
+  rx[0] = 0x82;
+  rx[1] = 0xFF;
+  rx[2] = 0xFF;
+  rx[3] = 0xFF;
+  radio_write(rx, 4);
 }
 
-void board_radio_continuous(bool on) {
-  int next = on ? 1 : 0;
-  if (radio_full == next) return;
-  radio_full = next;
-  if (radio_ok) radio_listen();
-}
+/* The receiver stays in continuous receive. */
+void board_radio_continuous(bool on) { (void)on; }
 
 void board_radio_send(const uint8_t *bytes, size_t len, bool whisper) {
   uint8_t standby[2];

@@ -19,6 +19,12 @@ bool message_busy(const message_session_t *session) {
 
 message_status_t message_status(const message_session_t *session) { return session->status; }
 
+bool message_ack_rssi(const message_session_t *session, int8_t *out) {
+  if (!session || !session->ack_rssi_ok) return false;
+  if (out) *out = session->ack_rssi;
+  return true;
+}
+
 void message_clear_status(message_session_t *session) {
   if (session->status == MESSAGE_DELIVERED || session->status == MESSAGE_FAILED) {
     session->status = MESSAGE_IDLE;
@@ -60,7 +66,8 @@ static void delivered_insert(message_session_t *session, const uint8_t *src_id, 
 }
 
 static void send_page_ack(message_session_t *session, const hal_t *hal, identity_store_t *identity,
-                          const uint8_t *dest_id, const uint8_t *nonce, const uint8_t *session_key) {
+                          const uint8_t *dest_id, const uint8_t *nonce, const uint8_t *session_key,
+                          int8_t rssi) {
   uint8_t us[NODE_ID_LEN];
   identity_get_node_id(identity, us);
   page_ack_payload_t ack;
@@ -69,7 +76,8 @@ static void send_page_ack(message_session_t *session, const hal_t *hal, identity
   memcpy(ack.src_id, us, NODE_ID_LEN);
   memcpy(ack.nonce, nonce, PAGE_NONCE_LEN);
   ack.hop_ttl = PAGE_HOP_TTL;
-  page_ack_mac(session_key, nonce, ack.mac);
+  ack.rssi = rssi;
+  page_ack_mac(session_key, nonce, rssi, ack.mac);
   uint8_t frame[PAGE_ACK_LEN];
   size_t n = frame_encode_page_ack(&ack, frame, sizeof frame);
   if (!n) return;
@@ -108,7 +116,7 @@ static void deliver_page(message_session_t *session, identity_store_t *identity,
     if (on_page) on_page(user, &page);
   }
 
-  send_page_ack(session, hal, identity, p->src_id, p->nonce, contact->session_key);
+  send_page_ack(session, hal, identity, p->src_id, p->nonce, contact->session_key, raw->rssi);
 }
 
 static void try_outbox_ack(message_session_t *session, identity_store_t *identity,
@@ -123,9 +131,11 @@ static void try_outbox_ack(message_session_t *session, identity_store_t *identit
 
   const contact_t *contact = contacts_find_by_id(contacts, session->outbox.dest_id);
   if (!contact) return;
-  if (!page_ack_check(contact->session_key, ack->nonce, ack->mac)) return;
+  if (!page_ack_check(contact->session_key, ack->nonce, ack->rssi, ack->mac)) return;
 
   attempt_stop(&session->attempt);
+  session->ack_rssi = ack->rssi;
+  session->ack_rssi_ok = true;
   session->status = MESSAGE_DELIVERED;
 }
 
@@ -236,6 +246,7 @@ bool message_tx(message_session_t *session, const hal_t *hal, const uint8_t *des
   memcpy(session->outbox.dest_id, dest_id, NODE_ID_LEN);
   memcpy(session->outbox.msg_id, msg_id, PAGE_MSG_ID_LEN);
   session->status = MESSAGE_SENDING;
+  session->ack_rssi_ok = false;
   str_copy_max(session->body, sizeof session->body, body ? body : "", PAGE_BODY_MAX);
   session->send_beeple = beeple < BEEPLE_N ? beeple : BEEPLE_NONE;
   attempt_arm(&session->attempt, ATTEMPT_PAGE);

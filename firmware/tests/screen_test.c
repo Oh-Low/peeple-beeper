@@ -182,9 +182,12 @@ static void test_alert_keeps_chirp(void) {
   ram.vibe_ms = 250;
   ram.beep_ms = 250;
   b.message.status = MESSAGE_DELIVERED;
+  b.message.ack_rssi = -42;
+  b.message.ack_rssi_ok = true;
   screen_poll_send(&b.screen, &hal);
   screen_render(&b.screen, &hal);
   CHECK(b.screen.mode == SCREEN_SENT, "a delivery leaves settings");
+  CHECK(b.screen.ack_rssi_known && b.screen.ack_rssi == -42, "success shows the heard strength");
   CHECK(!b.screen.vibe_test && !b.screen.beep_test, "a delivery drops both tests");
   CHECK(ram.vibe_ms == 0 && ram.beep_ms == 0, "a delivery stops the tests");
   pass("alert keeps chirp");
