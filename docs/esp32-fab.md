@@ -1,6 +1,6 @@
 # ESP32 fab
 
-> v2. The RP2350 board (v3) has no layout yet, so there is nothing newer to upload. Do not order this board expecting v3 parts.
+> v2. The RP2350 board (v3) replaces it. Do not order this board expecting v3 parts. Do not order it at all as it stands: its HT-RA62 footprint has the pin order flipped and a 1.27 mm pitch instead of 2.0 mm. The corrected footprint is `hardware/rp2350/modules.pretty/HT-RA62.kicad_mod`, and this layout would need rerouting around it.
 
 Manufacturing files for `hardware/esp32/peeple.kicad_pcb` (schematic: `peeple.kicad_sch`) live in `manufacturing/pcbv2/`. The plots are generated and are not in git. Export them again from that board before an order.
 

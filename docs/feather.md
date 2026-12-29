@@ -50,11 +50,11 @@ The Feather image occupies flash `0x26000`–`0xDA000`. The store is the interna
 
 **Role.** Longer-range, low-bitrate pager mesh. Wi-Fi would need infrastructure and more power; BLE’s range and topology are the wrong fit for a neighborhood page flood. The app protocol (pairing, PAGE/ACK, crypto, relay) is independent of PHY: LoRa is a clear pipe. Max raw frame is **128 bytes** (`RAW_FRAME_MAX`). CAD/LBT and collision handling are not implemented.
 
-**HAL hook.** App air uses `radio_send_raw` / `radio_poll_raw` (copy on poll, a zero-length send does nothing). `radio_set_whisper` / `radio_whisper` are TX-power mode (see [Power and pairing](#power-and-pairing)). `radio_set_continuous` holds the receiver in continuous receive. Pairing and encrypted paging both use that raw path.
+**HAL hook.** App air uses `radio_send_raw` / `radio_poll_raw` (copy on poll, a zero-length send does nothing). `radio_set_whisper` / `radio_whisper` are TX-power mode (see [Power and pairing](#power-and-pairing-proximity)). `radio_set_continuous` holds the receiver in continuous receive. Pairing and encrypted paging both use that raw path.
 
 **Emulator.** [`bench/mesh.c`](../bench/mesh.c) fans each TX to other host radios. Units sit on the **east/north foot grid**. A hop exists only if the straight-line distance is under 100 ft (`RADIO_RANGE_FT`). RSSI is **−30 dBm** at 0 ft, falling **60 dB** linearly across that span; at 100 ft the link is silent. Firmware paging has **no RSSI gate**; the 100 ft cutoff is host-only. There are **no collisions, no CAD, no airtime model, no loopback**. Whisper is a bool and does not change emulator RSSI or range. Default bench radios sit at east 0 / 75 / 150, north 0, so A reaches C only through B.
 
-On the Feather, **D12** is the SX1262 **NRESET** and nothing else. `feather_board.c` pulses it once at boot, then leaves it high. `radio_set_whisper` and `radio_send_raw` do not pulse it. The module's 32 MHz clock is a TCXO powered from DIO3 at 1.8 V, and that clock takes 10 ms to start. The modem command list is `hal/feather/sx1262_setup.c`, shared with the wire test: 915 MHz, SF7, 125 kHz, coding rate 4/5, 64-symbol preamble. The pager sniffs for 28 ms and sleeps 32 ms. A 64-symbol preamble outlasts that sleep plus the 10 ms clock start. Add-contact listens continuously until pairing ends. A poll does not touch the radio while BUSY is high, because chip-select wakes that sleep. `radio_send_raw` transmits that frame. Whisper uses −9 dBm. A page uses +14 dBm. `page_radio_reset` only clears RAM. CAD/LBT is not implemented.
+On the Feather, **D12** is the SX1262 **NRESET** and nothing else. `feather_board.c` pulses it once at boot, then leaves it high. `radio_set_whisper` and `radio_send_raw` do not pulse it. The module's 32 MHz clock is a TCXO powered from DIO3 at 1.8 V, and that clock takes 10 ms to start. The modem command list is `hal/feather/sx1262_setup.c`, shared with the wire test: 915 MHz, SF7, 125 kHz, coding rate 4/5, 64-symbol preamble. The pager sniffs for 28 ms and sleeps 32 ms. A 64-symbol preamble outlasts that sleep plus the 10 ms clock start. Add-contact listens continuously until pairing ends. A poll does not touch the radio while BUSY is high, because chip-select wakes that sleep. `radio_send_raw` transmits that frame. Whisper uses −9 dBm. A page uses +21 dBm. `page_radio_reset` only clears RAM. CAD/LBT is not implemented.
 
 ### 128×64 1-bit FSTN LCD (ST7567-style)
 
@@ -162,7 +162,7 @@ Battery math, sleep current, and TX current vs whisper are not in the repo.
 
 ## What the board HAL must implement
 
-`hal/feather/feather_board.c` fills that table on the Feather: glass, knob, Back, RNG, the 100 KB store, RTC milliseconds, the RMC clock, GPS, heading, the battery divider, and the radio. Whisper transmits at −9 dBm, and a page at +14 dBm. Beep toggles **D2**. **A5** is held low and goes high for a vibe. **D12** is still reset-only.
+`hal/feather/feather_board.c` fills that table on the Feather: glass, knob, Back, RNG, the 100 KB store, RTC milliseconds, the RMC clock, GPS, heading, the battery divider, and the radio. Whisper transmits at −9 dBm, and a page at +21 dBm. Beep toggles **D2**. **A5** is held low and goes high for a vibe. **D12** is still reset-only.
 
 Firmware stays the C in `firmware/src`. See [firmware app](firmware-app.md).
 
