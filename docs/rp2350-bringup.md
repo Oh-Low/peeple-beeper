@@ -1,6 +1,39 @@
 # RP2350 bringup
 
-Work for the v3 board (`hardware/rp2350/peeple.kicad_sch`), built by hand with a hotplate and an iron. Parts are in [rp2350-bom.md](rp2350-bom.md). Pins are in [rp2350-connections.md](rp2350-connections.md). There is no v3 layout and no RP2350 firmware image yet. Add the next item here when it comes up.
+Work for the v3 board (`hardware/rp2350/peeple.kicad_sch`), built by hand with a hotplate and an iron. Parts are in [rp2350-bom.md](rp2350-bom.md). Pins are in [rp2350-connections.md](rp2350-connections.md). The layout is `hardware/rp2350/peeple.kicad_pcb`, 100 × 50 mm and 2-layer. Add the next item here when it comes up.
+
+## Status
+
+As of 2026-12-28, one board has been built by hand.
+
+- The wire test (`make bringup-rp2350`) ran on 2026-12-20 and 21. The glass, backlight, motor, controls, accelerometer, and GPS worked, the GPS after its joints were resoldered. The magnetometer was replaced, and the radio needed a wire patch for the footprint fault below. All parts were reported working after that.
+- The pager image (`make rp2350`) was flashed on 2026-12-21. Whether it boots has not been recorded.
+
+## Do not order this layout yet
+
+The known layout faults were fixed on 2026-12-28, and the design rule check reports no errors. No board has been built from this version. Before ordering:
+
+- **Radio.** Print the board 1:1 and lay a real HT-RA62 on it. The change is described below.
+- **Battery connector.** The `BAT` track now passes 0.45 mm clear of J2's mounting tabs, which it used to touch. Look it over in KiCad.
+
+`hardware/rp2350/fab/` matches this layout. Export it again after any further change.
+
+## Choosing the antenna
+
+Three solder pads beside the radio pick the antenna. Bridge the middle pad (`ANT`) to Coil for AE1, or to Ext for the U.FL jack J6. Bridge one side only, and do it before the first power up. The slide switch once planned here, SW5, was dropped on 2026-12-28.
+
+## The radio footprint
+
+The board built in December has a wrong HT-RA62 footprint (U4): the pin order was flipped top to bottom, and the pads were 1.27 mm apart instead of 2.0 mm. That unit's radio runs on a wire patch.
+
+`hardware/rp2350/modules.pretty/HT-RA62.kicad_mod` now follows the [datasheet](esp32-datasheets/HT-RA62.pdf), page 5 for the pin order and page 9 for the pitch. On the layout, U4 is turned 90° counterclockwise so ANT sits beside L2 and the antenna pads. L2 moved to match, and the display lines pass under the module on the back. Pin 1 is at the lower left, beside the silkscreen dot.
+
+Two things to know when reviewing it:
+
+- C26 and C27 are now about 9 mm of track from the module's 3V3 pin.
+- The module covers 17 × 16 mm of the board. It was 16 × 17 mm, so check the case.
+
+`hardware/esp32/` still has the old footprint.
 
 ## Assembly
 
@@ -23,22 +56,34 @@ Before any power, measure resistance to `GND` on `VSYS`, `+3V3`, and `+1V1`. Non
 4. Plug USB with the cell in. D3 lights while the cell charges. `VSYS` moves from the cell to about 4.7 V (USB minus the B5819W drop).
 5. GPIO27 reads about 3.0 V with USB present and 0 V without. GPIO26 reads half the cell.
 
-## Firmware port
+## Firmware image
 
-The image goes in `hal/rp2350/` as `rp2350_hal.c` plus a board file, and implements `hal/hal.h` like `hal/feather`. Use the Pico SDK for an RP2350 with 2 MB of flash.
+`hal/rp2350/rp2350_board.c` drives the pins, with `start.S` and `pager.ld` beside it. The rest is shared with the Feather: `main.c`, `feather_hal.c`, and `sx1262_setup.c`. There is no Pico SDK. `make rp2350` builds it, and `make flash-rp2350` copies it once the `RP2350` drive is mounted.
 
-- **Radio.** HT-RA62, an SX1262 like the Feather's. Reuse `hal/feather/sx1262_setup.c` after checking that the module's TCXO also wants 1.8 V on DIO3. SPI1 on GPIO12 (MISO), GPIO14 (SCK), GPIO15 (MOSI). CS GPIO13, RESET GPIO16, BUSY GPIO17. DIO1 on GPIO18 is optional; BUSY polling still works.
-- **Screen.** ST7567 on the same SPI1. CS GPIO19, A0 GPIO20, RESET GPIO21. Backlight is a high on GPIO22.
-- **Controls.** Encoder A / B on GPIO6 / GPIO7, push on GPIO8, Back on GPIO9. All active low; enable the internal pull-ups. PEC11R, 24 pulses and 24 detents, one step per detent.
-- **Accelerometer.** SC7A20H at 0x19. Same register map as the LSM303AGR accelerometer the Feather reads: CTRL_REG1 0x20, CTRL_REG4 0x23, data from 0x28 with the auto-increment bit. Only WHO_AM_I (0x0F) differs: 0x11 instead of 0x33.
-- **Magnetometer.** QMC5883P at 0x2C is a new driver. Chip ID at 0x00 reads 0x80. Setup from the datasheet: 0x29 ← 0x06 (axis signs), 0x0B ← 0x08 (set/reset on, ±8 G), 0x0A ← 0xCD (normal mode, 200 Hz). Status bit 0 of 0x09 is data ready. X, Y, Z are at 0x01–0x06, LSB first, signed 16-bit.
-- **GPS.** UART0 at 9600: GPIO0 to RXD, GPIO1 from TXD. The ATGM336H sends `$GNRMC`; `nmea.c` already matches any talker. A low on GPIO2 powers it, so the Feather's enable logic inverts. GPIO3 is reset: leave it an input and pull it low only to reset. Never drive it high. Set GPIO0 to an input while the GPS is off so U1 does not feed the module through RXD.
+- **Clock.** The chip runs from the 12 MHz crystal, and SysTick keeps milliseconds. An earlier wire test hung while switching the system clock, so the wire test skips that step. The pager image makes the switch a different way.
+- **Radio.** HT-RA62, an SX1262 like the Feather's, with the same setup list. SPI is driven in software on GPIO12 (MISO), GPIO14 (SCK), GPIO15 (MOSI). CS GPIO13, RESET GPIO16, BUSY GPIO17. DIO1 on GPIO18 is not used; the driver polls BUSY.
+- **Screen.** ST7567 on the same SPI pins. CS GPIO19, A0 GPIO20, RESET GPIO21. Backlight is a high on GPIO22.
+- **Controls.** Encoder A / B on GPIO6 / GPIO7, push on GPIO8, Back on GPIO9. All active low, with the internal pull-ups on. PEC11R, 24 pulses and 24 detents, one step per detent.
+- **Accelerometer.** SC7A20H at 0x19. Same register map as the LSM303AGR accelerometer the Feather reads. Only WHO_AM_I (0x0F) differs: 0x11 instead of 0x33.
+- **Magnetometer.** QMC5883P at 0x2C. Chip ID at 0x00 reads 0x80. Setup is 0x29 ← 0x06 (axis signs), 0x0B ← 0x08 (set/reset on, ±8 G), 0x0A ← 0xCD (normal mode, 200 Hz). X, Y, Z are at 0x01–0x06, LSB first, signed 16-bit.
+- **GPS.** UART0 at 9600, receive only on GPIO1. The ATGM336H sends `$GNRMC`; `nmea.c` already matches any talker. A low on GPIO2 powers it, the inverse of the Feather's enable. GPIO3 is reset and is never driven high. GPIO0 stays an input so U1 does not feed the module through RXD.
 - **Battery.** GPIO26 (ADC0) is half the cell. GPIO27 (ADC1) is USB present. Charge is 500 mA into 2000 mAh, not the Feather's 200 mA into 1200 mAh.
-- **Haptics.** Motor is a high on GPIO10. Piezo is GPIO11, PWM slice 5 channel B, 4 kHz.
-- **Store.** The 100 KB NVM blob goes in the last sectors of the 2 MB flash.
-- **Random.** The RP2350 has a hardware TRNG.
+- **Haptics.** Motor is a high on GPIO10. Piezo is GPIO11, PWM slice 5 channel B, at the note's frequency.
+- **Store.** The 100 KB NVM blob goes in the top 128 KB of the 2 MB flash, written through the boot ROM.
+- **Random.** The hardware TRNG, mixed with timer jitter in case it never fills.
 
 Spare pins: GPIO23–25, GPIO28, GPIO29.
+
+## First boot checks
+
+None of these has been confirmed with the pager image.
+
+- [ ] It boots to the menu. Backlight on with a blank glass points at the clock switch.
+- [ ] The encoder turns the right way. It uses the Feather's rotation table; swap A and B if it is reversed.
+- [ ] The piezo plays. Silence points at the PWM registers, which were not checked against the datasheet.
+- [ ] A changed setting survives a power cycle. A crash on the first save points at the boot ROM flash calls.
+- [ ] Two units get different ids, which exercises the random numbers.
+- [ ] A page goes out and comes back.
 
 ## After it boots
 

@@ -1,6 +1,6 @@
 # Architecture
 
-Peeple Beeper firmware is C under `firmware/`. It talks only to a HAL (`hal/hal.h`). Implementations live under `hal/`, one directory per machine: `hal/ram` for tests and the desktop emulator, `hal/feather` for the beeper board. `bench/` is the desktop foot-grid mesh, not a HAL.
+Peeple Beeper firmware is C under `firmware/`. It talks only to a HAL (`hal/hal.h`). Implementations live under `hal/`, one directory per machine: `hal/ram` for tests and the desktop emulator, `hal/feather` for the Feather breadboard, `hal/rp2350` for the v3 board. `bench/` is the desktop foot-grid mesh, not a HAL.
 
 There is no second pager in TypeScript. Host code is an SDL2 window, `hal/ram`, and the foot-grid mesh.
 
@@ -47,24 +47,24 @@ Tick order, frame types, and crypto are in [firmware-app.md](firmware-app.md) an
 | `hal/feather/` | Feather board HAL. `make feather` links `feather_board.c`. `sx1262_setup.c` is the modem command list, also linked into `make bringup`. `make check-feather` compiles the table without `feather_board.c` or `sx1262_setup.c`. |
 | `firmware/include/beeper.h` | `beeper_init` / `tick` / `reset` / `debug_key`. |
 | `firmware/src/*.c` | Screen, message session, pair, locate, store, display, crypto, frames. |
-| `bench/` | SDL window, font, seed, and the foot-grid mesh (`mesh.c`). Tests and the bench. Not linked into the Feather image. |
+| `bench/` | SDL window, font, seed, and the foot-grid mesh (`mesh.c`). Tests and the bench. Not linked into a board image. |
 | `firmware/art/` | Generated 1-bit picture bytes (`art.c`, `beeple.c`). |
 | `firmware/tests/` | `message_test`, `relay_test`, `store_test`, `screen_test`, `mesh_test`, `seed_test`, `pair_test`, `gps_test`, `heading_test`, `receiver_test`, `locate_test`. |
-| `Makefile` | `make test`, `make bench`, `make check-feather`, `make bringup`, `make feather`. |
+| `Makefile` | `make test`, `make bench`, `make check-feather`, `make bringup`, `make feather`, `make bringup-rp2350`, `make rp2350`. |
 | `docs/` | Specs for the shared firmware, the Feather breadboard, the RP2350 board, and the ESP32 board. `docs/reviews/` is session history. |
 | `art/` | Mascot PNGs and screen pictures. |
 | `hardware/feather-carrier/` | Feather carrier schematic. |
-| `hardware/rp2350/` | v3 RP2354A schematic. No layout yet. |
+| `hardware/rp2350/` | v3 RP2354A schematic, layout, and fab exports. |
 | `hardware/esp32/` | v2 ESP32-S3 schematic and layout. |
 | `hardware/archive/` | Older ESP32 placement. |
-| `hal/rp2350/` | Empty until an RP2350 image exists. |
+| `hal/rp2350/` | RP2350 board file, startup code, and linker script. `make rp2350` links them with `main.c`, `feather_hal.c`, and `sx1262_setup.c` from `hal/feather/`. |
 | `hal/esp32/` | Empty until an ESP32 image exists. |
 | `tools/png_to_art.py` | Any PNG to a 1-bit C array. |
 | `tools/beeple_to_art.py` | Mascot PNGs into `firmware/art`. |
 
 A new `.c` file goes in the directory of its kind. Product logic stays in `firmware/src`. The desktop mesh stays in `bench`. Generated picture bytes stay in `firmware/art`.
 
-Every HAL file is named for its machine: `hal/ram/emu_hal.c` and `hal/feather/feather_hal.c`. A new machine gets `hal/<machine>/<machine>_hal.c` and implements `hal/hal.h`. It does not go in `firmware/src` or `bench`.
+Every HAL file is named for its machine: `hal/ram/emu_hal.c` and `hal/feather/feather_hal.c`. A new machine gets `hal/<machine>/<machine>_hal.c` and implements `hal/hal.h`. The RP2350 is the exception: `feather_hal.c` only calls `board_*` functions, so `hal/rp2350/rp2350_board.c` supplies those and there is no `rp2350_hal.c`. It does not go in `firmware/src` or `bench`.
 
 `bench/mesh.c` is the desktop range model: feet and RSSI. The packet path is `frames.c` (byte layout), `crypto.c` (SHA-256 constructions), and `relay.c` (the forward cache). Frame layout, seals, and hop policy do not go in `mesh.c`.
 

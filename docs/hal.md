@@ -1,6 +1,6 @@
 # Hardware abstraction layer (HAL)
 
-Firmware talks **only** to the HAL. It never includes SDL, stdio NVM paths, or LoRa driver APIs. The contract is `hal/hal.h`. `hal/ram` is the RAM HAL for tests and the bench. `hal/feather` is the Feather nRF52840 image: `feather_hal.c` is the table, and `feather_board.c` drives the pins (`make feather`). `make check-feather` compiles that table without the pin file. The RP2350 board (v3) and the ESP32 board (v2) have schematics and no firmware image yet. Pin notes for the RP2350 port are in [rp2350-bringup.md](rp2350-bringup.md).
+Firmware talks **only** to the HAL. It never includes SDL, stdio NVM paths, or LoRa driver APIs. The contract is `hal/hal.h`. `hal/ram` is the RAM HAL for tests and the bench. `hal/feather` is the Feather nRF52840 image: `feather_hal.c` is the table, and `feather_board.c` drives the pins (`make feather`). `make check-feather` compiles that table without the pin file. `hal/rp2350` is the RP2350 image (v3): `rp2350_board.c` drives the pins behind the same `feather_hal.c` table (`make rp2350`). The ESP32 board (v2) has no firmware image. Pin and driver notes for the RP2350 are in [rp2350-bringup.md](rp2350-bringup.md).
 
 See also: [architecture](architecture.md), [firmware app](firmware-app.md), [Feather breadboard](feather.md), [radio protocol](radio-protocol.md).
 
@@ -63,7 +63,9 @@ Index is `(y >> 3) * 128 + x`, bit `1 << (y & 7)`.
 
 **RAM HAL** (`hal/ram`): queues for encoder, back, and raw RX, an NVM blob, LCG `random_fill`, `on_tx_raw` for the desktop mesh. Used by `make test` and `make bench`.
 
-**Feather** (`hal/feather`): `feather_hal.c` is the `hal_t` table. `feather_board.c` is linked only by `make feather`. Host builds keep the weak hooks, so `now_ms` stays 0, `nvm_load` returns empty, and `radio_poll` returns nothing. On the Feather the glass, knob, Back, clock, RNG, GPS UART, compass, radio, and the battery divider are live. `radio_send_raw` transmits. Whisper is −9 dBm and a page is +14 dBm. Beep plays B7 on **D2** for the requested milliseconds. Tone plays a named note on that pin, and the board picks the frequency. **A5** is held low and goes high for a vibe. `feather_gps_push_byte` still feeds `nmea_push_byte`.
+**Feather** (`hal/feather`): `feather_hal.c` is the `hal_t` table. `feather_board.c` is linked only by `make feather`. Host builds keep the weak hooks, so `now_ms` stays 0, `nvm_load` returns empty, and `radio_poll` returns nothing. On the Feather the glass, knob, Back, clock, RNG, GPS UART, compass, radio, and the battery divider are live. `radio_send_raw` transmits. Whisper is −9 dBm and a page is +21 dBm. Beep plays B7 on **D2** for the requested milliseconds. Tone plays a named note on that pin, and the board picks the frequency. **A5** is held low and goes high for a vibe. `feather_gps_push_byte` still feeds `nmea_push_byte`.
+
+**RP2350** (`hal/rp2350`): `rp2350_board.c` implements the same `board_*` hooks for the v3 pins, and `make rp2350` links it with the Feather table and `main.c`. The settings blob sits in the top 128 KB of the chip's own flash. This image is not yet confirmed on hardware; the open items are in [rp2350-bringup.md](rp2350-bringup.md).
 
 ### GPS fix
 

@@ -211,7 +211,7 @@ UART0 is GPIO0 / GPIO1. I2C0 is GPIO4 / GPIO5. SPI1 is GPIO12 (RX), GPIO14 (SCK)
 
 ## LoRa radio
 
-U4 is the HT-RA62, unchanged from v2. AE1 is the spring antenna. L2 is a 0 Ω link on the antenna path. DIO1 now reaches GPIO18 so firmware can take an interrupt instead of polling BUSY; it is optional. DIO2, DIO3, TXEN, and RXEN stay open.
+U4 is the HT-RA62, unchanged from v2. AE1 is the spring antenna. L2 is a 0 Ω link on the antenna path. Three solder pads after it pick the coil or the U.FL jack; bridge one side only. DIO1 now reaches GPIO18 so firmware can take an interrupt instead of polling BUSY; it is optional. DIO2, DIO3, TXEN, and RXEN stay open.
 
 | Ref | Part | Pin | Net | Other end |
 |---|---|---|---|---|
@@ -227,8 +227,12 @@ U4 is the HT-RA62, unchanged from v2. AE1 is the spring antenna. L2 is a 0 Ω li
 | U4 | HT-RA62 (915 MHz) | 14 MOSI | SPI_MOSI | U1 pin 19, GPIO15; J3 pin 7 |
 | U4 | HT-RA62 (915 MHz) | 15 NSS | RF_CS | U1 pin 17, GPIO13 |
 | L2 | 0 Ω | 1 | RF_ANT | U4 ANT |
-| L2 | 0 Ω | 2 | ANT | AE1 |
-| AE1 | T1-915M | 1 A | ANT | L2 |
+| L2 | 0 Ω | 2 | ANT | Pad2 |
+| Pad2 | Solder pad, middle | 1 | ANT | L2; bridge to Pad1 or Pad3 |
+| Pad1 | Solder pad, Coil | 1 | COIL_RF | AE1 |
+| Pad3 | Solder pad, Ext | 1 | WHIP_RF | J6 |
+| AE1 | T1-915M | 1 A | COIL_RF | Pad1 |
+| J6 | U.FL jack | 1 | WHIP_RF | Pad3 |
 | C26 | 10 µF | 1 | +3V3 | +3V3 |
 | C26 | 10 µF | 2 | GND | GND |
 | C27 | 100 nF | 1 | +3V3 | +3V3 |

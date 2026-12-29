@@ -1,6 +1,6 @@
 # Radio protocol
 
-Peeple Beeper is a 128×64 FSTN LoRa pager. Firmware is C. It runs in the desktop bench and on the Feather image today. The RP2350 and ESP32 boards have schematics and no firmware image in this tree. Two nearby units can pair, send a short encrypted page, get a receipt, and have neighbors hop that page a couple of hops when the destination is out of direct range.
+Peeple Beeper is a 128×64 FSTN LoRa pager. Firmware is C. It runs in the desktop bench and on the Feather. An RP2350 image builds and is not yet confirmed on hardware. The ESP32 board has no firmware image. Two nearby units can pair, send a short encrypted page, get a receipt, and have neighbors hop that page a couple of hops when the destination is out of direct range.
 
 This file is the app-layer protocol: frame layouts, sizes, crypto, pairing, paging, and mesh relay. Implementation lives in C under `firmware/src` (`frames.c`, `pair.c`, `message.c`, `crypto.c`). Hardware, the HAL, firmware tick/UI, and how the pieces fit together are in [hardware.md](feather.md), [hal.md](hal.md), [firmware-app.md](firmware-app.md), and [architecture.md](architecture.md).
 

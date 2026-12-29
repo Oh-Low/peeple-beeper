@@ -2,7 +2,7 @@
 
 Parts for the v3 board, ten units, built by hand with a hotplate and an iron. Prices are the LCSC, DigiKey, Heltec, and BuyDisplay product pages on 25 November 2026, at the price break the ten-board order reaches, rounded to the cent. Shipping, tariffs, the stencil, and the bare boards are not in the total.
 
-Reference designators match [RP2350 connections](rp2350-connections.md) and `hardware/rp2350/peeple.kicad_sch`. The v2 ESP32 list is [esp32-bom.md](esp32-bom.md). There is no RP2350 firmware image in this tree yet; what the port needs is in [rp2350-bringup.md](rp2350-bringup.md).
+Reference designators match [RP2350 connections](rp2350-connections.md) and `hardware/rp2350/peeple.kicad_sch`. The v2 ESP32 list is [esp32-bom.md](esp32-bom.md). Build notes and firmware status are in [rp2350-bringup.md](rp2350-bringup.md).
 
 One cell. USB and the cell share `VSYS` (Schottky D2 from USB, P-FET Q3 from the cell). One TLV62568 makes `+3V3` from `VSYS`. That rail feeds the RP2354A, radio, screen, GPS (switched), sensors, backlight, motor, and piezo. The RP2354A makes its own 1.1 V core rail with L3.
 
@@ -53,7 +53,7 @@ v2 was $38.76 a board with the $7.25 LaskaKit cell. That cell is out of stock, a
 
 The SWD header line is one 40-pin strip; it covers 13 boards.
 
-There is no v3 layout yet. A board drawn from this schematic will need a stencil for U1 (QFN-60, 0.4 mm pitch), U6 (LGA-12), and U7 (LGA-16).
+The v3 layout needs a stencil for U1 (QFN-60, 0.4 mm pitch), U6 (LGA-12), and U7 (LGA-16).
 
 ## Passives
 
@@ -103,7 +103,7 @@ Capacitors are X7R or X5R, 16 V or more; the two 15 pF are C0G.
 
 **ABM8-272-T3.** The crystal Raspberry Pi tests with. Load is 10 pF and ESR is 50 Ω or less. With 15 pF caps and R13 = 1 kΩ it matches the Pico 2.
 
-**HT-RA62.** Unchanged from v2. 16 × 17 mm castellated module, SX1262. DIO1 now reaches GPIO18.
+**HT-RA62.** Unchanged from v2. 16 × 17 mm castellated module, SX1262, 2.0 mm pin pitch. DIO1 now reaches GPIO18. The datasheet's table says 1.27 mm; its drawing on page 9 shows 2.0 mm.
 
 **ATGM336H-5NR32-G.** 10.1 × 9.7 mm, 18 castellated pads at 1.1 mm. It uses KiCad's Quectel L76 footprint, which has the same pads. UART at 9600 baud, NMEA. ON/OFF is tied to `GPS_VCC`. The antenna is an active patch on a short IPEX cable, so the patch can sit at the top of the case away from the motor.
 

@@ -33,7 +33,6 @@ More detail: [docs/README.md](docs/README.md), [docs/architecture.md](docs/archi
 
 ## RP2350 status (2026-12-28)
 
-- The board has a layout and a fab package in `hardware/rp2350/`.
-- The pager image was flashed on 2026-12-21. Whether it boots is not recorded. Ask, then update this section.
-- Not yet confirmed on hardware: main clock switch, piezo tones, saving settings to flash, random numbers, encoder direction. The magnetometer (U7) was not responding, and the compass is uncalibrated.
-- `README.md`, `ORGANIZATION.md`, `hal/rp2350/README.md`, and several files in `docs/` still say there is no RP2350 layout or firmware. They are out of date.
+- **Do not order the current layout yet.** The known faults are fixed, but the radio footprint still needs a 1:1 print check against a real module. The `BAT` track was moved clear of J2's tabs on 2026-12-28. The HT-RA62 radio footprint was corrected on 2026-12-28 in `hardware/rp2350/` and is still wrong in `hardware/esp32/`.
+- One board has been built by hand. All parts were reported working in the wire test, with the radio patched by wire. It has the old footprint.
+- The pager image was flashed on 2026-12-21. Whether it boots is not recorded. Ask, then update [docs/rp2350-bringup.md](docs/rp2350-bringup.md), which has the first boot checklist.
