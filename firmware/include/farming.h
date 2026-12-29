@@ -14,7 +14,7 @@ typedef enum {
   FARM_OVER,
 } farm_phase_t;
 
-#define FARM_THING_N 12
+#define FARM_THING_N 16
 /* Positions are 1/256 of a pixel. */
 #define FARM_PX 256
 
@@ -39,10 +39,20 @@ typedef struct {
   /* Until the next thing comes in at the right edge. */
   int32_t gap;
   int32_t travel;
+  /* Flown so far. The speed builds up with it. */
+  uint32_t steps;
   farm_thing_t things[FARM_THING_N];
+  bool ufo_on, ufo_tick;
+  uint8_t ufo_shots, ufo_charge;
+  /* Steps until it comes back, or until it may fire again. */
+  uint16_t ufo_wait;
+  int16_t ufo_x, ufo_y;
+  bool shot_on;
+  int16_t shot_y;
+  int32_t shot_x;
 } farming_t;
 
-/* The picture on the Games page. The plane, poles, tree, and building in the game are cut from it. */
+/* The picture on the Games page. The poles, tree, and building in the game are cut from it. */
 #define FARM_SCENE_H 29
 extern const char *const farm_scene[FARM_SCENE_H];
 

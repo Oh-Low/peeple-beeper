@@ -739,7 +739,8 @@ static void farm_run(farming_t *farm, emu_hal_t *ram, const hal_t *hal, int ms) 
 /* An empty sky: nothing else comes in for a long while. */
 static void farm_open(farming_t *farm, const hal_t *hal) {
   farming_start(farm, hal);
-  farm->gap = 100000 * FARM_PX;
+  farm->gap = 30000 * FARM_PX;
+  farm->ufo_wait = 60000;
 }
 
 static void test_farming(void) {
@@ -769,10 +770,10 @@ static void test_farming(void) {
   CHECK(farm.phase == FARM_FLY && farm.y > 30, "the plane does not fly into the ground");
 
   /* A carrot top about to pass under the hook. Kind 1 is a carrot. */
-  farm.things[0] = (farm_thing_t){.kind = 1, .y = 56, .x = 24 * FARM_PX};
+  farm.things[0] = (farm_thing_t){.kind = 1, .y = 50, .x = 16 * FARM_PX};
   farm_run(&farm, &ram, &hal, 1000);
   CHECK(farm.score == 0, "flying over a carrot is not enough");
-  farm.things[0] = (farm_thing_t){.kind = 1, .y = 56, .x = 24 * FARM_PX};
+  farm.things[0] = (farm_thing_t){.kind = 1, .y = 50, .x = 16 * FARM_PX};
   farming_press(&farm, &hal);
   farm_run(&farm, &ram, &hal, 200);
   CHECK(farm.score == 1 && farm.carrying, "the hook picks up a carrot");
@@ -781,7 +782,7 @@ static void test_farming(void) {
 
   farm_open(&farm, &hal);
   farm.y = farm.goal_y = 0;
-  farm.things[0] = (farm_thing_t){.kind = 1, .y = 56, .x = 24 * FARM_PX};
+  farm.things[0] = (farm_thing_t){.kind = 1, .y = 50, .x = 16 * FARM_PX};
   farming_press(&farm, &hal);
   farm_run(&farm, &ram, &hal, 1000);
   CHECK(farm.score == 0, "the hook does not reach the ground from the top");
@@ -790,7 +791,7 @@ static void test_farming(void) {
   farm_open(&farm, &hal);
   farm.y = farm.goal_y = 36;
   farm.score = 7;
-  farm.things[0] = (farm_thing_t){.kind = 2, .extra = 10, .y = 40, .x = 45 * FARM_PX};
+  farm.things[0] = (farm_thing_t){.kind = 2, .extra = 10, .y = 34, .x = 45 * FARM_PX};
   farm_run(&farm, &ram, &hal, 3000);
   CHECK(farm.phase == FARM_OVER && farm.score == 7, "a building ends the flight and keeps the score");
   farm.since = ram.now_ms;
@@ -799,6 +800,36 @@ static void test_farming(void) {
   ram.now_ms += FARM_OVER_MS;
   farming_press(&farm, &hal);
   CHECK(farm.phase == FARM_FLY && farm.score == 0, "a press flies again");
+
+  farm_open(&farm, &hal);
+  farm_run(&farm, &ram, &hal, 1000);
+  int32_t slow = farm.travel;
+  farm_run(&farm, &ram, &hal, 90000);
+  int32_t mark = farm.travel;
+  farm_run(&farm, &ram, &hal, 1000);
+  int32_t fast = farm.travel - mark;
+  CHECK(fast > slow * 19 / 10 && fast < slow * 21 / 10, "a long flight gets to twice the speed");
+  farm_run(&farm, &ram, &hal, 20000);
+  mark = farm.travel;
+  farm_run(&farm, &ram, &hal, 1000);
+  CHECK(farm.travel - mark == fast, "and no faster");
+  farming_start(&farm, &hal);
+  CHECK(farm.steps == 0, "the next flight starts slow again");
+
+  /* The UFO: it warns, then shoots where the plane was. */
+  farm_open(&farm, &hal);
+  farm.ufo_wait = 1;
+  for (int i = 0; i < 500 && farm.ufo_charge == 0; i++) farm_run(&farm, &ram, &hal, 20);
+  CHECK(farm.ufo_on && farm.ufo_charge > 0 && !farm.shot_on, "the UFO lights up before it shoots");
+  farm_run(&farm, &ram, &hal, 3000);
+  CHECK(farm.phase == FARM_OVER, "a shot brings the plane down");
+  farm_open(&farm, &hal);
+  farm.ufo_wait = 1;
+  for (int i = 0; i < 3000 && (i < 10 || farm.ufo_on); i++) {
+    if (farm.shot_on && farm.shot_x > 100 * FARM_PX) farm.goal_y = farm.shot_y > 24 ? 4 : 38;
+    farm_run(&farm, &ram, &hal, 20);
+  }
+  CHECK(farm.phase == FARM_FLY && !farm.ufo_on && farm.ufo_wait > 0, "dodge its shots and the UFO leaves");
 
   beeper_init(&b);
   fill_page(&page);
