@@ -164,6 +164,7 @@ static void test_alert_keeps_chirp(void) {
   CHECK(!b.screen.vibe_test && !b.screen.beep_test, "a page drops both tests");
   CHECK(ram.vibe_ms == 250 && ram.beep_ms == 80, "a page keeps its chirp");
 
+  screen_go_menu(&b.screen);
   b.screen.mode = SCREEN_SETTINGS;
   b.screen.vibe_test = true;
   b.screen.beep_test = true;
@@ -176,6 +177,7 @@ static void test_alert_keeps_chirp(void) {
   CHECK(!b.screen.vibe_test && !b.screen.beep_test, "a locate prompt drops both tests");
   CHECK(ram.vibe_ms == 250 && ram.beep_ms == 80, "a locate prompt keeps its chirp");
 
+  screen_go_menu(&b.screen);
   b.screen.mode = SCREEN_SETTINGS;
   b.screen.vibe_test = true;
   b.screen.beep_test = true;
@@ -961,8 +963,15 @@ static void test_music(void) {
   fill_page(&page);
   screen_on_page(&b.screen, &hal, &page);
   screen_poll_music(&b.screen, &hal);
-  CHECK(!b.screen.music.open && ram.beep_ms == 80 && b.screen.mode == SCREEN_ALERT,
-        "a page keeps its chirp");
+  CHECK(ram.beep_ms == 80 && b.screen.mode == SCREEN_ALERT, "a page keeps its chirp");
+  ram.now_ms += 5000;
+  screen_poll_music(&b.screen, &hal);
+  CHECK(ram.beep_ms == 80, "the loop is silent under a page");
+  emu_hal_push_back(&ram);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.mode == SCREEN_BEEPLE && b.screen.music.open, "clearing it returns to the music");
+  screen_poll_music(&b.screen, &hal);
+  CHECK(ram.beep_ms != 80, "and the loop plays on");
   pass("music");
 }
 
@@ -1237,7 +1246,225 @@ static void test_resend_is_same_message(void) {
   pass("a resend is the same message");
 }
 
+typedef struct {
+  beeper_t b;
+  emu_hal_t ram;
+  hal_t hal;
+} solo_t;
+
+static screen_t *solo_init(solo_t *s) {
+  memset(s, 0, sizeof *s);
+  beeper_init(&s->b);
+  emu_hal_init(&s->ram, &s->hal);
+  s->ram.now_ms = 10000;
+  s->b.nvm_ready = true;
+  return &s->b.screen;
+}
+
+static void solo_page(solo_t *s, const char *body) {
+  page_t page;
+  fill_page(&page);
+  str_copy_max(page.body, sizeof page.body, body, sizeof page.body - 1);
+  screen_on_page(&s->b.screen, &s->hal, &page);
+}
+
+static void solo_know(solo_t *s, uint8_t id, const char *name) {
+  contact_t c;
+  memset(&c, 0, sizeof c);
+  memset(c.node_id, id, NODE_ID_LEN);
+  str_copy_max(c.name, sizeof c.name, name, PAGE_FROM_MAX);
+  contacts_upsert(&s->b.contacts, &c);
+}
+
+/* One tick far enough on that no slide is playing. */
+static void solo_tick(solo_t *s) {
+  s->ram.now_ms += 1000;
+  beeper_tick(&s->b, &s->hal);
+}
+
+static void solo_press(solo_t *s) {
+  emu_hal_push_encoder(&s->ram, ENC_PRESS);
+  solo_tick(s);
+}
+
+static void solo_back(solo_t *s) {
+  emu_hal_push_back(&s->ram);
+  solo_tick(s);
+}
+
+static bool solo_reads(const solo_t *s, const char *body) {
+  const screen_t *p = &s->b.screen;
+  return p->mode == SCREEN_READ && p->reading >= 0 && p->reading < p->inbox_n &&
+         strcmp(p->inbox[p->reading].body, body) == 0;
+}
+
+static void test_alert_returns(void) {
+  static solo_t s;
+  screen_t *p = solo_init(&s);
+  solo_know(&s, 1, "Ann");
+  solo_know(&s, 2, "Bob");
+
+  p->mode = SCREEN_SETTINGS;
+  p->sel = 6;
+  p->settings_scroll = 3;
+  solo_page(&s, "one");
+  CHECK(p->mode == SCREEN_ALERT, "a message takes the screen");
+  solo_back(&s);
+  CHECK(p->mode == SCREEN_SETTINGS && p->sel == 6 && p->settings_scroll == 3,
+        "back from a message returns to the same setting");
+
+  /* Half a message, written by hand. */
+  p->mode = SCREEN_COMPOSE;
+  p->sel = 1;
+  solo_press(&s);
+  uint8_t dest[NODE_ID_LEN];
+  memcpy(dest, p->compose_dest, NODE_ID_LEN);
+  p->sel = CANNED_DEFAULT_N;
+  solo_press(&s);
+  CHECK(p->mode == SCREEN_BODYEDIT, "writing a message");
+  screen_handle_text(p, "h");
+  screen_handle_text(p, "e");
+  char before[PAGE_BODY_MAX + 1], after[PAGE_BODY_MAX + 1];
+  text_edit_draft(&p->edit, before, sizeof before);
+  CHECK(strlen(before) == 2, "two letters in");
+  solo_page(&s, "two");
+  solo_press(&s);
+  CHECK(solo_reads(&s, "two"), "a press opens the whole message");
+  solo_press(&s);
+  text_edit_draft(&p->edit, after, sizeof after);
+  CHECK(p->mode == SCREEN_BODYEDIT && strcmp(before, after) == 0, "the half-written message is still there");
+  CHECK(p->has_compose_dest && memcmp(dest, p->compose_dest, NODE_ID_LEN) == 0, "and still goes to the same person");
+
+  /* The inbox grew by one above the open row. */
+  p->mode = SCREEN_INBOX;
+  p->sel = 1;
+  solo_page(&s, "three");
+  solo_back(&s);
+  CHECK(p->mode == SCREEN_INBOX && strcmp(p->inbox[p->sel].body, "one") == 0,
+        "the same inbox row stays selected");
+  solo_press(&s);
+  CHECK(solo_reads(&s, "one"), "reading an old message");
+  solo_page(&s, "four");
+  solo_press(&s);
+  CHECK(solo_reads(&s, "four"), "the new one opens");
+  solo_back(&s);
+  CHECK(solo_reads(&s, "one"), "then the old one is back");
+  solo_press(&s);
+  CHECK(p->mode == SCREEN_INBOX && strcmp(p->inbox[p->sel].body, "one") == 0,
+        "leaving it goes to the inbox as usual");
+  pass("a message returns to where you were");
+}
+
+static void test_alert_queue(void) {
+  static solo_t s;
+  screen_t *p = solo_init(&s);
+  p->mode = SCREEN_PEEPLE;
+  p->sel = 1;
+  solo_page(&s, "one");
+  uint8_t first[DISPLAY_BUF_LEN];
+  solo_tick(&s);
+  memcpy(first, s.ram.display, DISPLAY_BUF_LEN);
+  solo_page(&s, "two");
+  solo_page(&s, "three");
+  solo_tick(&s);
+  CHECK(memcmp(first, s.ram.display, DISPLAY_BUF_LEN) != 0, "the count shows");
+  /* Under the bar it is still the first message. */
+  CHECK(memcmp(first + 2 * DISPLAY_WIDTH, s.ram.display + 2 * DISPLAY_WIDTH,
+               DISPLAY_BUF_LEN - 2 * DISPLAY_WIDTH) == 0,
+        "the first message stays up");
+  solo_press(&s);
+  CHECK(solo_reads(&s, "one"), "oldest first");
+  solo_page(&s, "four");
+  solo_tick(&s);
+  CHECK(solo_reads(&s, "one"), "a new one does not replace the one being read");
+  solo_back(&s);
+  CHECK(p->mode == SCREEN_ALERT, "the next one is up");
+  solo_back(&s);
+  CHECK(p->mode == SCREEN_ALERT, "clearing it shows another");
+  solo_press(&s);
+  CHECK(solo_reads(&s, "three"), "in order");
+  solo_press(&s);
+  solo_press(&s);
+  CHECK(solo_reads(&s, "four"), "the last one");
+  solo_press(&s);
+  CHECK(p->mode == SCREEN_PEEPLE && p->sel == 1, "then back to where you were");
+  CHECK(p->inbox_n == 4, "all of them are in the inbox");
+
+  for (int i = 0; i < PAGE_KEEP_MAX + 5; i++) solo_page(&s, "many");
+  for (int i = 0; i < PAGE_KEEP_MAX; i++) {
+    CHECK(p->mode == SCREEN_ALERT, "a full inbox of messages");
+    solo_back(&s);
+  }
+  CHECK(p->mode == SCREEN_PEEPLE && p->sel == 1, "clears back to where you were");
+  pass("messages queue");
+}
+
+static void test_alert_and_other_notices(void) {
+  static solo_t s;
+  screen_t *p = solo_init(&s);
+  solo_know(&s, 2, "Bob");
+
+  /* A message during a tracking question waits for the answer. */
+  p->mode = SCREEN_SETTINGS;
+  p->sel = 4;
+  memset(s.b.locate.ask[0].id, 2, NODE_ID_LEN);
+  s.b.locate.ask_n = 1;
+  s.b.locate.ask_alert_ready = true;
+  solo_tick(&s);
+  CHECK(p->mode == SCREEN_TRACKASK, "a tracking question");
+  p->sel = 0;
+  solo_page(&s, "one");
+  solo_tick(&s);
+  CHECK(p->mode == SCREEN_TRACKASK && p->sel == 0, "a message does not move the answer");
+  p->sel = 1;
+  solo_press(&s);
+  CHECK(p->mode == SCREEN_ALERT, "then the message");
+  solo_back(&s);
+  CHECK(p->mode == SCREEN_SETTINGS && p->sel == 4, "then back to where you were");
+
+  /* A question over an open message gives the message back. */
+  solo_page(&s, "two");
+  solo_press(&s);
+  CHECK(solo_reads(&s, "two"), "reading");
+  s.b.locate.ask_n = 1;
+  s.b.locate.ask_alert_ready = true;
+  solo_tick(&s);
+  CHECK(p->mode == SCREEN_TRACKASK, "a question interrupts");
+  solo_back(&s);
+  CHECK(p->mode == SCREEN_ALERT, "the message is not lost");
+  solo_back(&s);
+  CHECK(p->mode == SCREEN_SETTINGS && p->sel == 4, "and the place is kept");
+
+  /* A send that finishes under a message. */
+  p->mode = SCREEN_FAILED;
+  solo_page(&s, "three");
+  s.b.message.status = MESSAGE_DELIVERED;
+  solo_tick(&s);
+  CHECK(p->mode == SCREEN_ALERT, "a delivery leaves the message up");
+  solo_press(&s);
+  s.b.message.status = MESSAGE_DELIVERED;
+  solo_tick(&s);
+  CHECK(solo_reads(&s, "three"), "open or not");
+  solo_back(&s);
+  CHECK(p->mode == SCREEN_SENT, "the send screen catches up");
+  solo_press(&s);
+  CHECK(p->mode == SCREEN_OUTBOX, "and ends in the outbox");
+
+  /* A message during a send waits, however the send screen is left. */
+  p->mode = SCREEN_SENDING;
+  solo_page(&s, "four");
+  CHECK(p->mode == SCREEN_SENDING, "sending stays up");
+  solo_back(&s);
+  CHECK(p->mode == SCREEN_ALERT, "back from sending shows it");
+  solo_back(&s);
+  CHECK(p->mode == SCREEN_OUTBOX, "and then the outbox");
+  pass("messages and other notices");
+}
+
 int main(void) {
+  test_alert_returns();
+  test_alert_queue();
+  test_alert_and_other_notices();
   test_backlight_timer();
   test_settings_release();
   test_beep_test();

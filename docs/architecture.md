@@ -156,7 +156,7 @@ A test file is named for the decision it pins. A new proof of a decision goes in
 | Contact seeding | `seed_test` |
 | Restarting a pair | `pair_test` |
 | NVM blob round-trip, including the storage-budget guard | `store_test` |
-| Backlight timer, and leaving a grabbed settings value | `screen_test` |
+| Backlight timer, leaving a grabbed settings value, and messages queueing and returning to the place underneath | `screen_test` |
 
 **HAL-only firmware.** Production files under `firmware/src` and `firmware/art` must not assume SDL or files. They call `hal->foo(hal->ctx, ...)`. They include `hal/hal.h` and no file under `hal/ram` or `hal/feather`. The desktop mesh lives in `bench`.
 

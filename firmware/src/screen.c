@@ -257,6 +257,7 @@ static void push_inbox(screen_t *screen, const page_t *p, const hal_t *hal) {
   str_copy_max(row->body, sizeof row->body, tmp.body, PAGE_BODY_MAX);
   row->rssi = tmp.rssi;
   row->received_ms = tmp.received_ms;
+  row->beeple = tmp.beeple;
   stamp_clock(screen, hal, &row->received_hh, &row->received_mm);
   screen->inbox_n++;
 }
@@ -370,15 +371,51 @@ static void save_canned_draft(screen_t *screen, const hal_t *hal) {
   hal->vibe(hal->ctx, 80);
 }
 
-static void dismiss_sent(screen_t *screen, const hal_t *hal) {
-  if (screen->has_alert) {
-    screen->mode = SCREEN_ALERT;
-    screen->flash_start = hal->now_ms(hal->ctx);
-    screen->flash_ms = FLASH_MS;
+/* Remember this place. A second notice keeps the first one's. */
+static void hold_place(screen_t *screen) {
+  if (screen->held) return;
+  screen->held = true;
+  screen->held_mode = screen->mode;
+  screen->held_sel = screen->sel;
+  screen->held_reading = screen->reading;
+}
+
+static void show_alert(screen_t *screen, const hal_t *hal) {
+  hold_place(screen);
+  screen->mode = SCREEN_ALERT;
+  screen->flash_start = hal->now_ms(hal->ctx);
+  screen->flash_ms = FLASH_MS;
+}
+
+/* The next message, or the place under the notices. */
+static void leave_notice(screen_t *screen, const hal_t *hal) {
+  if (screen->alert_n > 0) {
+    show_alert(screen, hal);
     return;
   }
+  screen->alert_done = 0;
+  if (!screen->held) return;
+  screen->held = false;
+  screen->mode = screen->held_mode;
+  screen->sel = screen->held_sel;
+  screen->reading = screen->held_reading;
+  screen->loc_holding = false;
+  if (screen->mode == SCREEN_BEEPLE && music_open(&screen->music)) music_return(&screen->music, hal);
+}
+
+static void clear_alert(screen_t *screen, const hal_t *hal) {
+  if (screen->alert_n > 0) {
+    screen->alert_n--;
+    screen->alert_done++;
+  }
+  leave_notice(screen, hal);
+}
+
+/* The send screens end in the outbox, after any message that came in meanwhile. */
+static void leave_send(screen_t *screen, const hal_t *hal) {
   screen->mode = SCREEN_OUTBOX;
   screen->sel = 0;
+  if (screen->alert_n > 0) show_alert(screen, hal);
 }
 
 #define BEEPLE_PAGE_N 3
@@ -520,8 +557,7 @@ static void service_vibe_test(screen_t *screen, const hal_t *hal) {
 
 static void on_back(screen_t *screen, const hal_t *hal) {
   if (screen->mode == SCREEN_SENDING) {
-    screen->mode = SCREEN_OUTBOX;
-    screen->sel = 0;
+    leave_send(screen, hal);
     return;
   }
   if (screen->mode == SCREEN_PAIR) {
@@ -584,23 +620,19 @@ static void on_back(screen_t *screen, const hal_t *hal) {
   }
   if (screen->mode == SCREEN_TRACKASK) {
     locate_deny(screen->locate, hal, screen->identity, screen->contacts);
-    screen->mode = SCREEN_MENU;
-    screen->sel = 0;
+    leave_notice(screen, hal);
     return;
   }
   if (screen->mode == SCREEN_TRACKED) {
-    screen->mode = SCREEN_MENU;
-    screen->sel = 0;
+    leave_notice(screen, hal);
     return;
   }
-  if (screen->mode == SCREEN_ALERT) {
-    screen->mode = SCREEN_READ;
-    screen->reading = 0;
-    screen->has_alert = false;
+  if (screen->mode == SCREEN_ALERT || (screen->mode == SCREEN_READ && screen->held)) {
+    clear_alert(screen, hal);
     return;
   }
   if (screen->mode == SCREEN_SENT || screen->mode == SCREEN_FAILED) {
-    dismiss_sent(screen, hal);
+    leave_send(screen, hal);
     return;
   }
   if (screen->mode == SCREEN_CANNED) {
@@ -672,14 +704,17 @@ static int on_press(screen_t *screen, const hal_t *hal) {
   }
 
   if (screen->mode == SCREEN_SENT || screen->mode == SCREEN_FAILED) {
-    dismiss_sent(screen, hal);
+    leave_send(screen, hal);
     return screen->mode == SCREEN_OUTBOX ? NAV_POP : NAV_STAY;
   }
-  if (screen->mode == SCREEN_ALERT && screen->has_alert) {
-    screen->reading = 0;
+  if (screen->mode == SCREEN_ALERT && screen->alert_n > 0) {
+    screen->reading = screen->alert_n - 1;
     screen->mode = SCREEN_READ;
-    screen->has_alert = false;
     return NAV_PUSH;
+  }
+  if (screen->mode == SCREEN_READ && screen->held) {
+    clear_alert(screen, hal);
+    return NAV_POP;
   }
   if (screen->mode == SCREEN_READ) {
     screen->mode = SCREEN_INBOX;
@@ -809,13 +844,11 @@ static int on_press(screen_t *screen, const hal_t *hal) {
     } else {
       locate_deny(screen->locate, hal, screen->identity, screen->contacts);
     }
-    screen->mode = SCREEN_MENU;
-    screen->sel = 0;
+    leave_notice(screen, hal);
     return NAV_POP;
   }
   if (screen->mode == SCREEN_TRACKED) {
-    screen->mode = SCREEN_MENU;
-    screen->sel = 0;
+    leave_notice(screen, hal);
     return NAV_POP;
   }
   if (screen->mode == SCREEN_NAMEEDIT) {
@@ -923,27 +956,41 @@ static int on_press(screen_t *screen, const hal_t *hal) {
   return NAV_STAY;
 }
 
+/* A new row went in above, so follow the one that was picked. */
+static int inbox_follow(const screen_t *screen, int row) {
+  return row + 1 < screen->inbox_n ? row + 1 : row;
+}
+
 void screen_on_page(screen_t *screen, const hal_t *hal, const page_t *page) {
+  /* A send screen or a tracking notice stays up, and so does a message being read. */
+  bool wait = screen->mode == SCREEN_SENDING || screen->mode == SCREEN_TRACKASK ||
+              screen->mode == SCREEN_TRACKED || (screen->mode == SCREEN_READ && screen->held);
+  if (!wait) show_alert(screen, hal);
   push_inbox(screen, page, hal);
-  memset(&screen->alert, 0, sizeof screen->alert);
-  copy_page(page, &screen->alert);
-  screen->has_alert = true;
-  screen->flash_start = hal->now_ms(hal->ctx);
-  screen->flash_ms = FLASH_MS;
+  if (screen->alert_n < PAGE_KEEP_MAX) screen->alert_n++;
+  if (screen->held && screen->held_mode == SCREEN_INBOX) {
+    screen->held_sel = inbox_follow(screen, screen->held_sel);
+  }
+  if (screen->held && screen->held_mode == SCREEN_READ) {
+    screen->held_reading = inbox_follow(screen, screen->held_reading);
+  }
+  if (screen->held && screen->mode == SCREEN_READ) {
+    screen->reading = inbox_follow(screen, screen->reading);
+  }
   settings_release(screen);
   stop_output_tests(screen, hal);
   hal->vibe(hal->ctx, 250);
   hal->tone(hal->ctx, NOTE_B7, 80);
   light_wake(screen, hal);
-  if (screen->mode == SCREEN_SENDING) return;
-  screen->mode = SCREEN_ALERT;
 }
 
 void screen_go_menu(screen_t *screen) {
   screen->mode = SCREEN_MENU;
   screen->sel = 0;
   screen->has_compose_dest = false;
-  screen->has_alert = false;
+  screen->alert_n = 0;
+  screen->alert_done = 0;
+  screen->held = false;
 }
 
 void screen_finish_pair(screen_t *screen) {
@@ -2045,13 +2092,19 @@ static void draw_tracked(screen_t *screen, const hal_t *hal, uint8_t *buf) {
 }
 
 static void draw_alert(screen_t *screen, const hal_t *hal, uint8_t *buf) {
-  int beeple = screen->has_alert ? screen->alert.beeple : BEEPLE_NONE;
+  int row = screen->alert_n - 1;
+  const inbox_row_t *p = row >= 0 && row < screen->inbox_n ? &screen->inbox[row] : NULL;
+  int beeple = p ? p->beeple : BEEPLE_NONE;
+  char title[32];
+  str_copy_max(title, sizeof title, "NEW BEEP", 8);
+  int total = screen->alert_done + screen->alert_n;
+  if (total > 1) snprintf(title, sizeof title, "BEEP %d/%d", screen->alert_done + 1, total);
   if (beeple >= 0 && beeple < BEEPLE_N) {
     const beeple_def_t *b = beeple_at(beeple);
     blit_slot(buf, b->bits, b->w, b->h, MENU_HALF, 0, MENU_HALF, MENU_HALF);
-    draw_slant_bar(buf, "NEW BEEP");
+    draw_slant_bar(buf, title);
   } else {
-    draw_slant_bar(buf, "NEW BEEP");
+    draw_slant_bar(buf, title);
     display_blit_sprite(buf, art_spider, ART_SPIDER_LEN, ART_SPIDER_W, ART_SPIDER_H, 65, 10);
     for (int y = 0; y < 10; y++) {
       display_set_pixel(buf, 95, y, true);
@@ -2060,19 +2113,15 @@ static void draw_alert(screen_t *screen, const hal_t *hal, uint8_t *buf) {
   }
   for (int x = 0; x <= 43; x++) display_set_pixel(buf, x, 14, true);
   for (int x = 0; x <= 54; x++) display_set_pixel(buf, x, 24, true);
-  if (screen->has_alert) {
+  if (p) {
     char name[PAGE_FROM_MAX + 1];
-    display_clip_px(name, sizeof name, screen->alert.from, 26);
+    display_clip_px(name, sizeof name, p->from, 26);
     display_draw_text_small(buf, 3, 17, name);
     char hm[8];
-    if (screen->inbox_n > 0) {
-      format_hm(hm, sizeof hm, screen->inbox[0].received_hh, screen->inbox[0].received_mm);
-    } else {
-      format_hm(hm, sizeof hm, CLOCK_NONE, CLOCK_NONE);
-    }
+    format_hm(hm, sizeof hm, p->received_hh, p->received_mm);
     display_draw_text_small(buf, 32, 17, hm);
     char lines[4][DISPLAY_WIDTH + 1];
-    int n = display_wrap(screen->alert.body, 60, lines, 4);
+    int n = display_wrap(p->body, 60, lines, 4);
     for (int i = 0; i < n; i++) display_draw_text_small(buf, 3, 29 + i * 8, lines[i]);
   }
   if (deadline_live(hal->now_ms(hal->ctx), screen->flash_start, screen->flash_ms)) {
@@ -2430,7 +2479,8 @@ void screen_poll_music(screen_t *screen, const hal_t *hal) {
   if (!screen || !hal || !music_open(&screen->music)) return;
   if (screen->mode == SCREEN_SONGNAME || screen->mode == SCREEN_SONGLOAD) return;
   if (screen->mode != SCREEN_BEEPLE) {
-    music_dismiss(&screen->music);
+    /* Under a notice the page stops sounding but stays open. */
+    if (!screen->held) music_dismiss(&screen->music);
     return;
   }
   music_poll(&screen->music, hal);
@@ -2470,6 +2520,7 @@ bool screen_poll_track(screen_t *screen, const hal_t *hal) {
   if (!screen || !screen->locate || !hal) return false;
   if (locate_ask_pending(screen->locate)) {
     if (screen->mode == SCREEN_TRACKASK) return false;
+    hold_place(screen);
     settings_release(screen);
     stop_output_tests(screen, hal);
     screen->mode = SCREEN_TRACKASK;
@@ -2494,6 +2545,7 @@ bool screen_poll_track(screen_t *screen, const hal_t *hal) {
   settings_release(screen);
   light_wake(screen, hal);
   if (screen->mode == SCREEN_TRACKED) return false;
+  hold_place(screen);
   stop_output_tests(screen, hal);
   screen->mode = SCREEN_TRACKED;
   screen->sel = 0;
@@ -2503,10 +2555,11 @@ bool screen_poll_track(screen_t *screen, const hal_t *hal) {
 }
 
 void screen_poll_send(screen_t *screen, const hal_t *hal) {
-  if (screen->mode == SCREEN_SENDING &&
+  /* A send screen under a notice keeps up, so it is right when it comes back. */
+  screen_mode_t *mode = screen->held ? &screen->held_mode : &screen->mode;
+  if (*mode == SCREEN_SENDING &&
       message_first_wait_done(screen->radio, hal->now_ms(hal->ctx))) {
-    screen->mode = SCREEN_FAILED;
-    screen->sel = 0;
+    *mode = SCREEN_FAILED;
   }
   message_status_t status = message_status(screen->radio);
   if (status != MESSAGE_DELIVERED && status != MESSAGE_FAILED) return;
@@ -2518,13 +2571,14 @@ void screen_poll_send(screen_t *screen, const hal_t *hal) {
   }
   message_clear_status(screen->radio);
   if (status == MESSAGE_FAILED) {
-    if (screen->mode == SCREEN_SENDING) {
-      screen->mode = SCREEN_FAILED;
-      screen->sel = 0;
-    }
+    if (*mode == SCREEN_SENDING) *mode = SCREEN_FAILED;
     return;
   }
-  if (screen->mode == SCREEN_PAIR || screen->mode == SCREEN_ALERT ||
+  if (screen->held) {
+    if (*mode == SCREEN_SENDING || *mode == SCREEN_FAILED) *mode = SCREEN_SENT;
+    return;
+  }
+  if (screen->mode == SCREEN_PAIR ||
       screen->mode == SCREEN_NAMEEDIT || screen->mode == SCREEN_BODYEDIT) {
     return;
   }
@@ -2540,7 +2594,9 @@ void screen_reset(screen_t *screen) {
   screen->inbox_n = 0;
   screen->outbox_n = 0;
   screen->reading = 0;
-  screen->has_alert = false;
+  screen->alert_n = 0;
+  screen->alert_done = 0;
+  screen->held = false;
   screen->flash_start = 0;
   screen->flash_ms = 0;
   screen->has_compose_dest = false;
