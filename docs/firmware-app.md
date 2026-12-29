@@ -74,7 +74,7 @@ Encoder **turn** is ignored on alert, read, pair, sending, sent, failed, outread
 | `peeple` | Same layout as the main menu. Left half: Locate / Add. Right half: the chosen Beeple | Locate → contact list; Add → pair | Menu on Peeple |
 | `inbox` | Slanted INBOX bar on the left, clock on the top right. As many rows as fit: contact name, time, then the message on that same line. No picture. No back row | Open row → `read` | Menu (Inbox) |
 | `read` | From, time, wrapped body, RSSI | Inbox | Menu |
-| `compose` | Split screen. Slanted COMPOSE header. Left: contacts, three rows. Right: canned lines, four rows, not highlighted | Pick dest → `canned` | Menu |
+| `compose` | Split screen. Slanted COMPOSE header. Left: contacts, six rows. Right: five canned lines, then **Custom**, not highlighted | Pick dest → `canned` | Menu |
 | `canned` | Same split. The chosen contact stays highlighted. Messages scroll in the rows above **Custom**, which stays on the bottom row | Custom → keyboard (`bodyedit`); line → send | Compose, same contact |
 | `bodyedit` | Textedit, ♥ save + OK | OK sends; ♥ hearts draft | Canned |
 | `outbox` | Same slanted header as Inbox, titled OUTBOX. As many rows as fit, in three columns: contact, status (`Send`, `Retry`, `Fail`, or the sent time), then the message. No back row | Failed → retry; else `outread` | Menu (Outbox) |

@@ -36,6 +36,9 @@
 #define HEAD_VALUE_W 72
 #define COMPASS_H (DIR * 3 + DIR_GAP * 2)
 #define CHROME_H (PAD + COMPASS_H + 6 + LINE + LINE + 6 + BTN_H + 4 + BTN_H + PAD)
+#define ROW_H (LCD_H + CHROME_H + 8)
+#define START_COLS 3
+#define SCROLL_STEP 48
 
 enum { DIR_N = 0, DIR_E, DIR_S, DIR_W };
 
@@ -74,6 +77,7 @@ static float g_dpi;
 static bool g_dragging;
 static bool g_lcd_click;
 static float g_drag_acc;
+static int g_scroll;
 
 static uint32_t emu_now_ms(void) { return SDL_GetTicks() - g_t0; }
 
@@ -308,8 +312,36 @@ static void tick_all(void) {
   audio_sync();
 }
 
+/* As many beepers across as the window is wide. The rest go on the next row. */
+static int bench_cols(void) {
+  int w = COL_W * START_COLS + 24, h = 0;
+  if (g_window) SDL_GetWindowSize(g_window, &w, &h);
+  return w < COL_W * 2 ? 1 : w / COL_W;
+}
+
+static int bench_rows(void) {
+  int cols = bench_cols();
+  return (g_n + cols - 1) / cols;
+}
+
+/* How far the rows can scroll. Zero when they all fit. */
+static int scroll_max(void) {
+  int w = 0, h = 0;
+  if (!g_window) return 0;
+  SDL_GetWindowSize(g_window, &w, &h);
+  int over = TOP_BAR + bench_rows() * ROW_H - h;
+  return over > 0 ? over : 0;
+}
+
+static void scroll_to(int y) {
+  int max = scroll_max();
+  g_scroll = y < 0 ? 0 : y > max ? max : y;
+}
+
 static rect_i lcd_rect(int i) {
-  rect_i r = {12 + i * COL_W, TOP_BAR, DISPLAY_WIDTH * SCALE, LCD_H};
+  int cols = bench_cols();
+  rect_i r = {12 + (i % cols) * COL_W, TOP_BAR + (i / cols) * ROW_H - g_scroll,
+              DISPLAY_WIDTH * SCALE, LCD_H};
   return r;
 }
 
@@ -378,10 +410,27 @@ static bool point_in(int x, int y, rect_i r) {
   return x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
 }
 
+/* Keep the width and make every row show. Rows past the screen's height scroll. */
 static void fit_bench_window(void) {
   if (!g_window) return;
-  int cols = g_n < 3 ? 3 : g_n;
-  SDL_SetWindowSize(g_window, COL_W * cols + 24, TOP_BAR + LCD_H + CHROME_H + 8);
+  if (!(SDL_GetWindowFlags(g_window) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN))) {
+    int x = 0, y = 0, w = 0, h = 0, top = 0;
+    SDL_GetWindowSize(g_window, &w, &h);
+    SDL_GetWindowPosition(g_window, &x, &y);
+    h = TOP_BAR + bench_rows() * ROW_H;
+    SDL_Rect screen;
+    int display = SDL_GetWindowDisplayIndex(g_window);
+    bool known = display >= 0 && SDL_GetDisplayUsableBounds(display, &screen) == 0;
+    if (known) {
+      SDL_GetWindowBordersSize(g_window, &top, NULL, NULL, NULL);
+      if (h > screen.h - top) h = screen.h - top;
+    }
+    SDL_SetWindowSize(g_window, w, h);
+    if (known && y + h > screen.y + screen.h) {
+      SDL_SetWindowPosition(g_window, x, screen.y + screen.h - h);
+    }
+  }
+  scroll_to(g_scroll);
 }
 
 static int grid_step(void) { return (SDL_GetModState() & KMOD_SHIFT) ? GRID_STEP_FAST : GRID_STEP; }
@@ -414,6 +463,7 @@ static const char *heading_name(int deg) {
 }
 
 static int hit_radio(int x, int y) {
+  if (y < TOP_BAR) return -1;
   for (int i = 0; i < g_n; i++) {
     if (point_in(x, y, lcd_rect(i))) return i;
   }
@@ -421,6 +471,7 @@ static int hit_radio(int x, int y) {
 }
 
 static int hit_meta(int x, int y) {
+  if (y < TOP_BAR) return -1;
   for (int i = 0; i < g_n; i++) {
     if (point_in(x, y, column_meta_rect(i))) return i;
   }
@@ -464,15 +515,31 @@ static void blit_lcd(int i, rect_i lcd) {
   SDL_RenderCopy(g_renderer, g_lcd, NULL, &dst);
 }
 
-static void draw_all(void) {
-  SDL_SetRenderDrawColor(g_renderer, 31, 31, 31, 255);
-  SDL_RenderClear(g_renderer);
-
+/* Drawn after the beepers so a scrolled row passes under it. */
+static void draw_top_bar(void) {
+  int w = 0, h = 0;
+  int max = scroll_max();
+  SDL_GetWindowSize(g_window, &w, &h);
+  rect_i bar = {0, 0, w, TOP_BAR - 4};
+  fill_rect(bar, 31);
   draw_btn(add_rect(), "+ add", g_n < MAX_RADIOS);
   draw_btn(remove_rect(), "− remove", g_n > 1);
   text_draw(g_renderer, 190, 10,
-            "click LCD to focus    scroll LCD = knob    N W E S move    Shift = 25 ft    Esc = back", 255,
-            255, 255);
+            max ? "click LCD to focus    scroll LCD = knob    N W E S move    Shift = 25 ft    Esc = back    "
+                  "scroll here = more beepers"
+                : "click LCD to focus    scroll LCD = knob    N W E S move    Shift = 25 ft    Esc = back",
+            255, 255, 255);
+  if (!max) return;
+  int track = h - TOP_BAR;
+  int thumb = track * track / (track + max);
+  rect_i r = {w - 7, TOP_BAR + (track - thumb) * g_scroll / max, 5, thumb};
+  fill_rect(r, 110);
+}
+
+static void draw_all(void) {
+  scroll_to(g_scroll);
+  SDL_SetRenderDrawColor(g_renderer, 31, 31, 31, 255);
+  SDL_RenderClear(g_renderer);
 
   for (int i = 0; i < g_n; i++) {
     rect_i lcd = lcd_rect(i);
@@ -536,6 +603,7 @@ static void draw_all(void) {
     int hx = hminus.x + hminus.w;
     text_draw(g_renderer, hx + (hplus.x - hx - hw) / 2, hminus.y + 3, hdg, 255, 255, 255);
   }
+  draw_top_bar();
 }
 
 static void on_click(int x, int y) {
@@ -552,6 +620,7 @@ static void on_click(int x, int y) {
     snprintf(name, sizeof name, "%c", 'A' + g_n);
     add_radio(name, maxe + 75, 0);
     fit_bench_window();
+    scroll_to(scroll_max());
     return;
   }
   if (point_in(x, y, remove_rect())) {
@@ -559,6 +628,7 @@ static void on_click(int x, int y) {
     fit_bench_window();
     return;
   }
+  if (y < TOP_BAR) return;
   for (int i = 0; i < g_n; i++) {
     for (int d = 0; d < 4; d++) {
       if (!point_in(x, y, dir_btn(i, d))) continue;
@@ -620,12 +690,20 @@ static void on_wheel(int x, int y, int dy) {
     return;
   }
   int i = hit_radio(x, y);
+  if (i < 0 && scroll_max()) {
+    scroll_to(g_scroll - dy * SCROLL_STEP);
+    return;
+  }
   if (i >= 0) g_focus = i;
   if (g_focus < 0 || g_focus >= g_n) return;
   emu_hal_push_encoder(&g_radios[g_focus].ram, dy < 0 ? ENC_CW : ENC_CCW);
 }
 
 static void on_key(SDL_Keycode key) {
+  if (key == SDLK_PAGEDOWN || key == SDLK_PAGEUP) {
+    scroll_to(g_scroll + (key == SDLK_PAGEDOWN ? ROW_H : -ROW_H));
+    return;
+  }
   if (g_focus < 0 || g_focus >= g_n) return;
   if (key == SDLK_ESCAPE) {
     emu_hal_push_back(&g_radios[g_focus].ram);
@@ -760,11 +838,12 @@ int main(int argc, char *argv[]) {
   seed_emulator_directory(units, g_n);
   g_focus = 0;
 
-  int win_w = COL_W * 3 + 24;
-  int win_h = TOP_BAR + LCD_H + CHROME_H + 8;
+  int win_w = COL_W * START_COLS + 24;
+  int win_h = TOP_BAR + ROW_H;
   g_window = SDL_CreateWindow("Peeple Beeper", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, win_w,
                               win_h, SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE);
   if (!g_window) return fail(SDL_GetError());
+  SDL_SetWindowMinimumSize(g_window, COL_W + 24, TOP_BAR + LCD_H);
   g_renderer = SDL_CreateRenderer(g_window, -1, SDL_RENDERER_ACCELERATED);
   if (!g_renderer) g_renderer = SDL_CreateRenderer(g_window, -1, SDL_RENDERER_SOFTWARE);
   if (!g_renderer) return fail(SDL_GetError());
