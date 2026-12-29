@@ -1083,6 +1083,160 @@ static void test_songs(void) {
   pass("songs");
 }
 
+/* Two pagers in range. `lose` drops what the second one sends back. */
+typedef struct {
+  beeper_t b;
+  emu_hal_t ram;
+  hal_t hal;
+  uint8_t frame[RAW_FRAME_MAX];
+  size_t len;
+  int sent;
+} rig_t;
+
+static void rig_tx(void *user, const uint8_t *bytes, size_t len) {
+  rig_t *r = user;
+  if (len > sizeof r->frame) return;
+  memcpy(r->frame, bytes, len);
+  r->len = len;
+  r->sent++;
+}
+
+static void rig_init(rig_t *r, uint8_t id) {
+  memset(r, 0, sizeof *r);
+  beeper_init(&r->b);
+  emu_hal_init(&r->ram, &r->hal);
+  r->ram.on_tx_raw = rig_tx;
+  r->ram.on_tx_user = r;
+  memset(r->b.identity.node_id, id, NODE_ID_LEN);
+  r->b.identity.has_id = true;
+  r->b.nvm_ready = true;
+}
+
+static void rig_know(rig_t *r, uint8_t id, const char *name) {
+  contact_t c;
+  memset(&c, 0, sizeof c);
+  memset(c.node_id, id, NODE_ID_LEN);
+  memset(c.session_key, 9, sizeof c.session_key);
+  str_copy_max(c.name, sizeof c.name, name, PAGE_FROM_MAX);
+  contacts_upsert(&r->b.contacts, &c);
+}
+
+static void rig_step(rig_t *a, rig_t *b, uint32_t ms, bool lose) {
+  a->ram.now_ms += ms;
+  b->ram.now_ms = a->ram.now_ms;
+  a->len = 0;
+  b->len = 0;
+  beeper_tick(&a->b, &a->hal);
+  if (a->len) emu_hal_push_raw(&b->ram, a->frame, a->len, -30);
+  beeper_tick(&b->b, &b->hal);
+  if (b->len && !lose) emu_hal_push_raw(&a->ram, b->frame, b->len, -30);
+}
+
+/* Pick the contact and the first stock line, as a person would. */
+static void rig_compose(rig_t *a, rig_t *b, int contact, bool lose) {
+  a->b.screen.mode = SCREEN_COMPOSE;
+  a->b.screen.sel = contact;
+  emu_hal_push_encoder(&a->ram, ENC_PRESS);
+  rig_step(a, b, 500, lose);
+  emu_hal_push_encoder(&a->ram, ENC_PRESS);
+  rig_step(a, b, 500, lose);
+}
+
+static int rig_row(const rig_t *r, const char *to) {
+  for (int i = 0; i < r->b.screen.outbox_n; i++) {
+    if (strcmp(r->b.screen.outbox[i].to, to) == 0) return i;
+  }
+  return -1;
+}
+
+static void rig_press(rig_t *a, rig_t *b, screen_mode_t mode, int row, bool lose) {
+  a->b.screen.mode = mode;
+  a->b.screen.sel = row;
+  a->b.screen.reading = row;
+  a->b.screen.slide_dir = 0;
+  emu_hal_push_encoder(&a->ram, ENC_PRESS);
+  rig_step(a, b, 500, lose);
+}
+
+static void test_send_takes_over(void) {
+  static rig_t a, b;
+  rig_init(&a, 1);
+  rig_init(&b, 2);
+  rig_know(&a, 3, "Cat");
+  rig_know(&a, 2, "Bob");
+  rig_know(&b, 1, "Ann");
+  int bob = strcmp(a.b.contacts.rows[0].name, "Bob") == 0 ? 0 : 1;
+
+  rig_compose(&a, &b, 1 - bob, false);
+  CHECK(message_busy(&a.b.message), "the first message is sending");
+  CHECK(a.b.screen.outbox_n == 1, "one row");
+  for (int i = 0; i < 12; i++) rig_step(&a, &b, 1000, false);
+  CHECK(message_busy(&a.b.message), "nobody answered, so it is retrying");
+
+  rig_compose(&a, &b, bob, false);
+  CHECK(a.b.screen.outbox_n == 2, "a second message is accepted while the first retries");
+  CHECK(strcmp(a.b.screen.outbox[0].to, "Bob") == 0, "the new message is on top");
+  CHECK(a.b.screen.outbox[1].status == OUTBOX_FAILED, "the interrupted one can be resent");
+  for (int i = 0; i < 4; i++) rig_step(&a, &b, 500, false);
+  CHECK(b.b.screen.inbox_n == 1, "the second message arrives");
+  CHECK(a.b.screen.outbox[0].status == OUTBOX_SENT, "and is marked sent");
+  CHECK(a.b.screen.outbox[1].status == OUTBOX_FAILED, "the first one is left alone");
+
+  /* Resending a failed row also takes over from a send in progress. */
+  rig_compose(&a, &b, 1 - bob, false);
+  CHECK(a.b.screen.outbox_n == 3 && message_busy(&a.b.message), "a third message is sending");
+  rig_press(&a, &b, SCREEN_OUTBOX, 2, false);
+  CHECK(a.b.screen.mode == SCREEN_SENDING, "the old row is sending again");
+  int sending = 0;
+  for (int i = 0; i < a.b.screen.outbox_n; i++) sending += a.b.screen.outbox[i].status == OUTBOX_SENDING;
+  CHECK(sending == 1 && a.b.screen.outbox[0].status == OUTBOX_SENDING, "only one row is sending");
+  pass("a new send takes over from a retry");
+}
+
+static void test_send_cancel(void) {
+  static rig_t a, b;
+  rig_init(&a, 1);
+  rig_init(&b, 9);
+  rig_know(&a, 2, "Bob");
+  rig_compose(&a, &b, 0, false);
+  for (int i = 0; i < 12; i++) rig_step(&a, &b, 1000, false);
+  CHECK(message_busy(&a.b.message), "still retrying");
+  rig_press(&a, &b, SCREEN_OUTBOX, 0, false);
+  CHECK(a.b.screen.mode == SCREEN_OUTREAD, "a sending row opens");
+  CHECK(message_busy(&a.b.message), "opening it does not stop it");
+  rig_press(&a, &b, SCREEN_OUTREAD, 0, false);
+  CHECK(!message_busy(&a.b.message), "a press stops it");
+  CHECK(a.b.screen.outbox[0].status == OUTBOX_FAILED, "it can be resent later");
+  CHECK(a.b.screen.mode == SCREEN_OUTREAD, "the message stays open");
+  int sent = a.sent;
+  for (int i = 0; i < 400; i++) rig_step(&a, &b, 1000, false);
+  CHECK(a.sent == sent, "nothing more goes out");
+  rig_press(&a, &b, SCREEN_OUTREAD, 0, false);
+  CHECK(message_busy(&a.b.message), "another press sends it again");
+  pass("a send can be cancelled");
+}
+
+static void test_resend_is_same_message(void) {
+  static rig_t a, b;
+  rig_init(&a, 1);
+  rig_init(&b, 2);
+  rig_know(&a, 2, "Bob");
+  rig_know(&b, 1, "Ann");
+  rig_compose(&a, &b, 0, true);
+  for (int i = 0; i < 400; i++) rig_step(&a, &b, 1000, true);
+  CHECK(a.b.screen.outbox[0].status == OUTBOX_FAILED, "every receipt was lost");
+  CHECK(b.b.screen.inbox_n == 1, "but Bob has it");
+  rig_press(&a, &b, SCREEN_OUTBOX, rig_row(&a, "Bob"), false);
+  for (int i = 0; i < 4; i++) rig_step(&a, &b, 500, false);
+  CHECK(b.b.screen.inbox_n == 1, "resending does not give Bob a second copy");
+  CHECK(a.b.screen.outbox[0].status == OUTBOX_SENT, "and now it is marked sent");
+
+  rig_compose(&a, &b, 0, false);
+  for (int i = 0; i < 4; i++) rig_step(&a, &b, 500, false);
+  CHECK(b.b.screen.inbox_n == 2, "the same words sent on purpose still arrive");
+  pass("a resend is the same message");
+}
+
 int main(void) {
   test_backlight_timer();
   test_settings_release();
@@ -1095,6 +1249,9 @@ int main(void) {
   test_beeple_games();
   test_fishing();
   test_music();
+  test_send_takes_over();
+  test_send_cancel();
+  test_resend_is_same_message();
   test_songs();
   printf("%d passed, %d failed\n", g_pass, g_fail);
   return g_fail ? 1 : 0;

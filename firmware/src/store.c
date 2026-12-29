@@ -11,7 +11,7 @@
 #define MAGIC1 0x42
 #define MAGIC2 0x30
 #define MAGIC3 0x31
-#define STORE_VERSION 15
+#define STORE_VERSION 16
 #define STATUS_SENDING 0
 #define STATUS_SENT 1
 #define STATUS_FAILED 2
@@ -190,6 +190,7 @@ static size_t encode_slice(beeper_t *b, const inbox_row_t *inbox, int inbox_n,
     }
     if (!w_u8(&w, row->sent_hh) || !w_u8(&w, row->sent_mm)) return (size_t)-1;
     if (!w_u8(&w, row->acked_hh) || !w_u8(&w, row->acked_mm)) return (size_t)-1;
+    if (!w_raw(&w, row->msg_id, PAGE_MSG_ID_LEN)) return (size_t)-1;
   }
 
   if (!w_u8(&w, b->locate.saved_fix ? 1 : 0)) return (size_t)-1;
@@ -232,27 +233,39 @@ static size_t encode_slice(beeper_t *b, const inbox_row_t *inbox, int inbox_n,
 }
 
 size_t store_encode(beeper_t *b, uint8_t *out, size_t max) {
-  inbox_row_t inbox[PAGE_KEEP_MAX];
-  outbox_item_t outbox[PAGE_KEEP_MAX];
   int inbox_n = b->screen.inbox_n;
   int outbox_n = b->screen.outbox_n;
-  if (inbox_n > 0) memcpy(inbox, b->screen.inbox, (size_t)inbox_n * sizeof(inbox_row_t));
-  if (outbox_n > 0) memcpy(outbox, b->screen.outbox, (size_t)outbox_n * sizeof(outbox_item_t));
 
   for (;;) {
-    size_t n = encode_slice(b, inbox, inbox_n, outbox, outbox_n, out, max);
+    size_t n = encode_slice(b, b->screen.inbox, inbox_n, b->screen.outbox, outbox_n, out, max);
     if (n == (size_t)-1) return 0;
     if (n <= NVM_BYTES && n <= max) {
       b->screen.inbox_n = inbox_n;
-      if (inbox_n > 0) memcpy(b->screen.inbox, inbox, (size_t)inbox_n * sizeof(inbox_row_t));
       b->screen.outbox_n = outbox_n;
-      if (outbox_n > 0) memcpy(b->screen.outbox, outbox, (size_t)outbox_n * sizeof(outbox_item_t));
       return n;
     }
     if (inbox_n > 0) inbox_n--;
     else if (outbox_n > 0) outbox_n--;
     else return 0;
   }
+}
+
+static bool read_outbox_row(reader_t *r, uint8_t ver, outbox_item_t *row) {
+  memset(row, 0, sizeof *row);
+  if (!r_raw(r, row->dest_id, NODE_ID_LEN)) return false;
+  r_str(r, row->to, sizeof row->to, PAGE_FROM_MAX);
+  r_str(r, row->body, sizeof row->body, PAGE_BODY_MAX);
+  row->status = outbox_status_from(r_u8(r));
+  row->acked_hh = CLOCK_NONE;
+  row->acked_mm = CLOCK_NONE;
+  if (ver >= 2) {
+    row->sent_hh = r_u8(r);
+    row->sent_mm = r_u8(r);
+    row->acked_hh = r_u8(r);
+    row->acked_mm = r_u8(r);
+  }
+  if (ver >= 16) r_raw(r, row->msg_id, PAGE_MSG_ID_LEN);
+  return r->ok;
 }
 
 bool store_apply(beeper_t *b, const uint8_t *bytes, size_t len) {
@@ -313,24 +326,12 @@ bool store_apply(beeper_t *b, const uint8_t *bytes, size_t len) {
 
   uint16_t n_out = r_u16(&r);
   if (!r.ok || n_out > PAGE_KEEP_MAX) return false;
-  outbox_item_t outbox[PAGE_KEEP_MAX];
-  memset(outbox, 0, sizeof outbox);
+  /* Check the rows now and keep them only once the whole blob parses. The board
+     has no stack to spare for a second outbox. */
+  size_t outbox_at = r.o;
   for (uint16_t i = 0; i < n_out; i++) {
-    if (!r_raw(&r, outbox[i].dest_id, NODE_ID_LEN)) return false;
-    r_str(&r, outbox[i].to, sizeof outbox[i].to, PAGE_FROM_MAX);
-    r_str(&r, outbox[i].body, sizeof outbox[i].body, PAGE_BODY_MAX);
-    outbox[i].status = outbox_status_from(r_u8(&r));
-    outbox[i].sent_hh = 0;
-    outbox[i].sent_mm = 0;
-    outbox[i].acked_hh = CLOCK_NONE;
-    outbox[i].acked_mm = CLOCK_NONE;
-    if (ver >= 2) {
-      outbox[i].sent_hh = r_u8(&r);
-      outbox[i].sent_mm = r_u8(&r);
-      outbox[i].acked_hh = r_u8(&r);
-      outbox[i].acked_mm = r_u8(&r);
-    }
-    if (!r.ok) return false;
+    outbox_item_t row;
+    if (!read_outbox_row(&r, ver, &row)) return false;
   }
 
   bool saved_fix = false;
@@ -423,7 +424,8 @@ bool store_apply(beeper_t *b, const uint8_t *bytes, size_t len) {
   b->screen.inbox_n = n_inbox;
   if (n_inbox) memcpy(b->screen.inbox, inbox, (size_t)n_inbox * sizeof(inbox_row_t));
   b->screen.outbox_n = n_out;
-  if (n_out) memcpy(b->screen.outbox, outbox, (size_t)n_out * sizeof(outbox_item_t));
+  r.o = outbox_at;
+  for (uint16_t i = 0; i < n_out; i++) read_outbox_row(&r, ver, &b->screen.outbox[i]);
   b->locate.saved_fix = saved_fix;
   b->locate.saved_lat = saved_lat;
   b->locate.saved_lon = saved_lon;

@@ -236,7 +236,7 @@ Pairing is not mixed with paging on the same tick: if a pair session is active, 
 
 ## 7. Paging: send, decrypt, ACK, retry
 
-A composed message becomes one radio **outbox**: dest id, a sealed **`msg_id`** (8 random bytes, stable for this send), UTF-8 body, and the list of **nonces actually transmitted**. The UI outbox row is separate (local clocks, status). Only one radio send is in flight at a time (`page_busy`).
+A composed message becomes one radio **outbox**: dest id, a sealed **`msg_id`** (8 random bytes, stable for this send), UTF-8 body, and the list of **nonces actually transmitted**. The UI outbox row is separate (local clocks, status). Only one radio send is in flight at a time. A new send takes over: the screen cancels the one in progress (`message_cancel`) and marks its row **failed**, so it can be sent again.
 
 ### Origin TX
 
@@ -246,7 +246,7 @@ A composed message becomes one radio **outbox**: dest id, a sealed **`msg_id`** 
 
 **Each attempt uses a new random nonce.** Same `msg_id` and text. Relays key on `(frame type, src, nonce)`, so a retry is a new flood, not a duplicate of the previous copy.
 
-The UI can re-queue a failed send. That calls `page_tx` again, which draws a **new `msg_id`** and new nonces.
+The UI can send a failed row again. That calls `message_resend` with the row's **own `msg_id`** and new nonces, so a contact that already has the message only answers. A row saved before ids were kept draws a new one.
 
 ### Destination
 

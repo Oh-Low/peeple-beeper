@@ -79,6 +79,8 @@ typedef struct {
   uint8_t sent_mm;
   uint8_t acked_hh;
   uint8_t acked_mm;
+  /* All zero on a row saved before ids were kept. */
+  uint8_t msg_id[PAGE_MSG_ID_LEN];
 } outbox_item_t;
 
 typedef struct {

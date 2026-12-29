@@ -233,18 +233,35 @@ void message_outbox_tick(message_session_t *session, identity_store_t *identity,
   }
 }
 
+static bool id_blank(const uint8_t *msg_id) {
+  for (int i = 0; i < PAGE_MSG_ID_LEN; i++) {
+    if (msg_id[i]) return false;
+  }
+  return true;
+}
+
 bool message_tx(message_session_t *session, const hal_t *hal, const uint8_t *dest_id, const char *body,
                 contact_book_t *contacts, uint8_t beeple) {
+  return message_resend(session, hal, dest_id, body, contacts, beeple, NULL);
+}
+
+void message_cancel(message_session_t *session) {
+  if (!message_busy(session)) return;
+  attempt_stop(&session->attempt);
+  session->status = MESSAGE_IDLE;
+}
+
+bool message_resend(message_session_t *session, const hal_t *hal, const uint8_t *dest_id,
+                    const char *body, contact_book_t *contacts, uint8_t beeple,
+                    const uint8_t *msg_id) {
   if (message_busy(session)) return false;
   const contact_t *contact = contacts_find_by_id(contacts, dest_id);
   if (!contact) return false;
 
-  uint8_t msg_id[PAGE_MSG_ID_LEN];
-  hal->random_fill(hal->ctx, msg_id, PAGE_MSG_ID_LEN);
-
   memset(&session->outbox, 0, sizeof session->outbox);
   memcpy(session->outbox.dest_id, dest_id, NODE_ID_LEN);
-  memcpy(session->outbox.msg_id, msg_id, PAGE_MSG_ID_LEN);
+  if (msg_id && !id_blank(msg_id)) memcpy(session->outbox.msg_id, msg_id, PAGE_MSG_ID_LEN);
+  else hal->random_fill(hal->ctx, session->outbox.msg_id, PAGE_MSG_ID_LEN);
   session->status = MESSAGE_SENDING;
   session->ack_rssi_ok = false;
   str_copy_max(session->body, sizeof session->body, body ? body : "", PAGE_BODY_MAX);

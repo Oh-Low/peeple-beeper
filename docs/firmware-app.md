@@ -52,7 +52,9 @@ Assume two units already paired (see [Pairing UX](#pairing-ux-vs-protocol)).
 
 **No receipt**
 
-**Retry** (`CAN'T FIND` / `WILL TRY` / `AGAIN!`) replaces Searching after about 10 seconds. The radio is still sending. Press or Back returns to Outbox. After nine TX attempts (see protocol doc), the row becomes **failed**. Press on a failed list row or on the detail re-queues it: new radio send, row moved to the front, ack clocks cleared to `--:--`, and the Sending screen opens again. Failed-on-boot rows are the same (in-flight TX is not restored).
+**Retry** (`CAN'T FIND` / `WILL TRY` / `AGAIN!`) replaces Searching after about 10 seconds. The radio is still sending. Press or Back returns to Outbox. After nine TX attempts (see protocol doc), the row becomes **failed**. Press on a failed list row or on the detail sends it again under the same message id: row moved to the front, ack clocks cleared to `--:--`, and the Sending screen opens again.
+
+**Taking over and cancelling.** Sending anything while a message is still being tried stops that one and marks its row **failed**. To stop a message yourself, open its row in the Outbox and press (`try 2/9  press to cancel`). Back only leaves the screen; the radio keeps trying. Failed-on-boot rows are the same (in-flight TX is not restored).
 
 **Read an incoming page**
 
@@ -75,8 +77,8 @@ Encoder **turn** is ignored on alert, read, pair, sending, sent, failed, outread
 | `compose` | Split screen. Slanted COMPOSE header. Left: contacts, three rows. Right: canned lines, four rows, not highlighted | Pick dest → `canned` | Menu |
 | `canned` | Same split. The chosen contact stays highlighted. Messages scroll in the rows above **Custom**, which stays on the bottom row | Custom → keyboard (`bodyedit`); line → send | Compose, same contact |
 | `bodyedit` | Textedit, ♥ save + OK | OK sends; ♥ hearts draft | Canned |
-| `outbox` | Same slanted header as Inbox, titled OUTBOX. As many rows as fit, in three columns: contact, status (`Fail`, `Retry`, or the sent time), then the message. No back row | Failed → retry; else `outread` | Menu (Outbox) |
-| `outread` | Status, To, sent/ack times, body | Failed → retry; else outbox | Outbox |
+| `outbox` | Same slanted header as Inbox, titled OUTBOX. As many rows as fit, in three columns: contact, status (`Send`, `Retry`, `Fail`, or the sent time), then the message. No back row | Failed → retry; else `outread` | Menu (Outbox) |
+| `outread` | Status, To, sent/ack times, body | Failed → retry; sending → cancel; else outbox | Outbox |
 | `sending` | Slanted `SENDING` bar, contact name, `SEARCHING`. The right half is your current Beeple, with the bar drawn over it. No clock. About 10 seconds, then `failed` | ignored | Outbox |
 | `sent` | Same chrome. `BEEP` / `SUCCESS!` | Outbox (or alert if one is pending) | same |
 | `failed` | Same chrome. `CAN'T FIND` / `WILL TRY` / `AGAIN!` | Outbox | same |
@@ -144,7 +146,7 @@ Times are **local device clock**, not on the air. `stamp_clock` reads `hal->cloc
 | Row | from, body, rssi, `received_ms`, received HH:MM | dest id, to, body, status, sent HH:MM, ack HH:MM |
 | List | `14:32 Bob  On my way` | `* 14:32 Bob  On my way` |
 
-Outbox status is the middle column: `Fail` when failed, `Retry` while sending, and the sent time once it is delivered. Only **one** radio send at a time (`page_busy`). Retry is UI: failed row → `page_tx` again (new `msg_id` / nonces). Attempt counts shown on outread come from `message_outbox_attempts` / `message_outbox_budget` (9). Schedule details: [radio-protocol.md](radio-protocol.md).
+Outbox status is the middle column: `Send` on the first try, `Retry` after that, `Fail` when failed or stopped, and the sent time once it is delivered. Only **one** radio send at a time; a new one takes over. Retry is UI: failed row → `message_resend` (same `msg_id`, new nonces). Attempt counts shown on outread come from `message_outbox_attempts` / `message_outbox_budget` (9). Schedule details: [radio-protocol.md](radio-protocol.md).
 
 ---
 
@@ -164,7 +166,7 @@ Compose lists `contacts_list` (newest first). Re-pairing the same id **replaces*
 
 ## Store blob
 
-`firmware/src/store.c`. Magic `PB01`, **version 11**, cap **`NVM_BYTES` = 100 KB**.
+`firmware/src/store.c`. Magic `PB01`, **version 16**, cap **`NVM_BYTES` = 100 KB**.
 
 Persisted:
 
@@ -172,7 +174,7 @@ Persisted:
 - Contacts: id, name, session key, `paired_ms` (up to 256)
 - **Canned favorites only** (up to 16). Stock `CANNED_DEFAULTS` are compiled in, not stored.
 - Inbox rows (including HH:MM)
-- Outbox rows (including status + sent/ack HH:MM)
+- Outbox rows (including status, sent/ack HH:MM, and the message id from version 16)
 
 Not persisted: pair session, page-radio TX/retry RAM, seen/relay caches, current screen, textedit draft, vibe-test flag, beep-test flag.
 
