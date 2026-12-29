@@ -47,7 +47,7 @@ Assume two units already paired (see [Pairing UX](#pairing-ux-vs-protocol)).
 
 **Receipt**
 
-5. Dest decrypts, ACKs. Origin `beeper_sessions_tick` sets radio `delivered`. Next `screen_poll_send` marks the first `sending` outbox row **sent**, stamps **ack** HH:MM from `hal->clock`, and (unless you are pairing, alerting, or editing text) opens **Success**: `BEEP` / `SUCCESS!`, with your current Beeple on the right.
+5. Dest decrypts, ACKs. Origin `beeper_sessions_tick` sets radio `delivered`. Next `screen_poll_send` marks the first `sending` outbox row **sent**, stamps **ack** HH:MM from `hal->clock`, and (unless you are pairing, editing text, or looking at a message or tracking notice) opens **Success**: `BEEP` / `SUCCESS!`, with your current Beeple on the right.
 6. Press or Back returns to Outbox. Open the row: title `delivered`, `sent HH:MM  ack HH:MM`.
 
 **No receipt**
@@ -58,7 +58,11 @@ Assume two units already paired (see [Pairing UX](#pairing-ux-vs-protocol)).
 
 **Read an incoming page**
 
-`screen_on_page` inserts the inbox row at index 0, vibes 250 ms, beeps 80 ms, flashes the full LCD ~400 ms, and opens **New beep**: slanted `NEW BEEP` bar, the sender and received time, the message wrapped on the left, and the sender's Beeple in the right half. A sender with no Beeple yet keeps the spider. The index arrives inside the sealed page and is saved on that contact. Pairing also carries it. Press or Back → full **read** (from, time, body, RSSI). Press again → Inbox list (`HH:MM from  body`). Inbox `(n)` on the menu is **kept row count**, not an unread flag — there is no read/unread bit.
+`screen_on_page` inserts the inbox row at index 0, vibes 250 ms, beeps 80 ms, flashes the full LCD ~400 ms, and opens **New beep**: slanted `NEW BEEP` bar, the sender and received time, the message wrapped on the left, and the sender's Beeple in the right half. A sender with no Beeple yet keeps the spider. The index arrives inside the sealed page and is saved on that contact. Pairing also carries it. Press opens the full **read** (from, time, body, RSSI), and press or Back leaves it. Back on New beep clears it without opening it. The message is in the Inbox either way.
+
+Messages queue. The oldest stays up, a later one only buzzes and flashes, and the bar counts them: `BEEP 1/3`. Clearing one shows the next. After the last, the pager returns to the screen, row, and half-written text it was on (`hold_place`, `leave_notice`). Two things do not resume: a fishing game ends, back at the games menu, and a grabbed time zone or backlight value is let go. The Music page goes quiet and then plays on. The queue is in RAM, so a restart drops it and the messages stay in the Inbox.
+
+Inbox `(n)` on the menu is **kept row count**, not an unread flag — there is no read/unread bit.
 
 ---
 
@@ -73,21 +77,21 @@ Encoder **turn** is ignored on alert, read, pair, sending, sent, failed, outread
 | `menu` | Left half: Inbox / Compose / Outbox / Peeple / Settings / Beeple. Clock and battery on the top row when Show Clock & Bat is on. Right half: the chosen Beeple. Voidfarer until another is picked | Open that item | — |
 | `peeple` | Same layout as the main menu. Left half: Locate / Add. Right half: the chosen Beeple | Locate → contact list; Add → pair | Menu on Peeple |
 | `inbox` | Slanted INBOX bar on the left, clock on the top right. As many rows as fit: contact name, time, then the message on that same line. No picture. No back row | Open row → `read` | Menu (Inbox) |
-| `read` | From, time, wrapped body, RSSI | Inbox | Menu |
+| `read` | From, time, wrapped body, RSSI | Inbox. Opened from `alert`: the next message, or where you were | Menu. Opened from `alert`: same as press |
 | `compose` | Split screen. Slanted COMPOSE header. Left: contacts, six rows. Right: five canned lines, then **Custom**, not highlighted | Pick dest → `canned` | Menu |
 | `canned` | Same split. The chosen contact stays highlighted. Messages scroll in the rows above **Custom**, which stays on the bottom row | Custom → keyboard (`bodyedit`); line → send | Compose, same contact |
 | `bodyedit` | Textedit, ♥ save + OK | OK sends; ♥ hearts draft | Canned |
 | `outbox` | Same slanted header as Inbox, titled OUTBOX. As many rows as fit, in three columns: contact, status (`Send`, `Retry`, `Fail`, or the sent time), then the message. No back row | Failed → retry; else `outread` | Menu (Outbox) |
 | `outread` | Status, To, sent/ack times, body | Failed → retry; sending → cancel; else outbox | Outbox |
-| `sending` | Slanted `SENDING` bar, contact name, `SEARCHING`. The right half is your current Beeple, with the bar drawn over it. No clock. About 10 seconds, then `failed` | ignored | Outbox |
+| `sending` | Slanted `SENDING` bar, contact name, `SEARCHING`. The right half is your current Beeple, with the bar drawn over it. No clock. About 10 seconds, then `failed` | ignored | Outbox (or `alert` if one is pending) |
 | `sent` | Same chrome. `BEEP` / `SUCCESS!` | Outbox (or alert if one is pending) | same |
-| `failed` | Same chrome. `CAN'T FIND` / `WILL TRY` / `AGAIN!` | Outbox | same |
-| `alert` | Slanted `NEW BEEP` bar, sender, received time, wrapped message. The right half is the sender's Beeple. A contact with no Beeple yet keeps the spider. Full invert while flashing | `read` | `read` |
+| `failed` | Same chrome. `CAN'T FIND` / `WILL TRY` / `AGAIN!` | Outbox (or `alert` if one is pending) | same |
+| `alert` | Slanted `NEW BEEP` bar, or `BEEP 1/3` with more than one, sender, received time, wrapped message. The right half is the sender's Beeple. A contact with no Beeple yet keeps the spider. Full invert while flashing | `read` | Clear it: the next message, or where you were |
 | `pair` | ADD, countdown, `hold together`, RSSI, error | ignored | Abort whisper, Peeple on Add |
 | `settings` | Header `SETTINGS`. Names on the left of a 1 px rule, values on the right: BACK, NAME, TRACKING (`ask`/`open`), CLOCK BAT (`on`/`off`), TIME ZONE (`GMT`, `GMT-4`, `GMT+5`), DARK MODE (`on`/`off`), BACKLIGHT (`off`/`30s`/`1m`/`5m`/`on`), VIBE TEST (`on`/`off`), BEEP TEST (`on`/`off`). The cut-corner highlight covers the name only. Five rows show; a longer list scrolls | Name → `nameedit`; tracking toggles ask/open; CLOCK BAT toggles the menu clock; TIME ZONE press highlights the value and the knob steps the hour, from −12 through +14, starting at GMT; press or Back leaves that value; DARK MODE inverts every screen; BACKLIGHT press highlights the value and the knob steps off, 30s, 1m, 5m, and on; press or Back leaves that value; off holds the light off, on holds it on, and a time turns it off after that long with no touch; vibe test pulses a quarter second on and a quarter second off; beep holds a tone | Menu on Settings |
 | `beeple` | Left half: the mascots, five rows at a time. Right half: the highlighted one in the 64×64 slot. The pictures come from `art/mascots` via `tools/beeple_to_art.py` | Save that Beeple and return to the menu | Menu on Beeple, choice unchanged |
-| `trackask` | Contact name, Allow / Deny (Deny selected) | Allow sends the fix; Deny sends a refusal | Deny |
-| `tracked` | Contact name, `is locating you` | Menu | Menu |
+| `trackask` | Contact name, Allow / Deny (Deny selected) | Allow sends the fix; Deny sends a refusal. Then any waiting message, or where you were | Deny |
+| `tracked` | Contact name, `is locating you` | Any waiting message, or where you were | same |
 | `locate` | Contact names, or `pair first` | Pick a contact → `locating` | Peeple (Locate) |
 | `locating` | Slanted `TRACKING` bar and the spider. For about 2 seconds: `{you} LOOKING FOR {them}`. Then, while the request is still out: `{them} FOUND!` / `ASKING NICELY` | ignored | Abort, back to the contact list |
 | `locread` | With a fix and a settled compass: distance, an arrow toward the target, and `You're looking:` plus the direction this beeper is facing. `hold flat`, `hold still`, `do not move`, `no sky`, `no reply`, `no own fix`, and `radio busy` are unchanged. Denied is `DENIED.` / `THIS IS` / `devastating.` | Contact list | Contact list |
@@ -191,8 +195,9 @@ Not persisted: pair session, page-radio TX/retry RAM, seen/relay caches, current
 On a new page (`screen_on_page`):
 
 - `hal->vibe(hal->ctx, 250)` and `hal->tone(hal->ctx, NOTE_B7, 80)`
-- `alert` copy of the page, `flash_start` / `FLASH_MS` (400) for a full-buffer invert
-- Screen becomes `alert` unless you are on the leftover `sending` screen (then the page is still stored and the flash is armed, but the sending drawer stays)
+- `alert_n` goes up by one. The messages waiting are the newest `alert_n` inbox rows, so there is no second copy. `alert_done` counts the ones already cleared
+- Screen becomes `alert`, with `flash_start` / `FLASH_MS` (400) for a full-buffer invert. The page waits its turn instead while you are on `sending`, `trackask`, `tracked`, or a message opened from an alert
+- `held` keeps the mode, row, and open message underneath. The first notice sets it, and clearing the last one restores it
 
 Settings **VIBE TEST** pulses the motor a quarter second on and a quarter second off while Settings is open. **BEEP TEST** holds `tone(NOTE_B7, 65535)` while the test is armed and Settings is open. Pressing BACK or NAME, or leaving Settings, stops both (`vibe(0)`, `tone(NOTE_B7, 0)`).
 

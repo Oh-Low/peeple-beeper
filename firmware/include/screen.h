@@ -68,6 +68,8 @@ typedef struct {
   uint32_t received_ms;
   uint8_t received_hh;
   uint8_t received_mm;
+  /* For the alert only. Not saved. */
+  uint8_t beeple;
 } inbox_row_t;
 
 typedef struct {
@@ -98,8 +100,15 @@ typedef struct {
   outbox_item_t outbox[PAGE_KEEP_MAX];
   int outbox_n;
   int reading;
-  page_t alert;
-  bool has_alert;
+  /* Messages not cleared yet: the newest alert_n inbox rows, shown oldest first. */
+  int alert_n;
+  /* Cleared since the first of them came up. */
+  int alert_done;
+  /* A message or tracking notice is over this place, and clearing the last one returns to it. */
+  bool held;
+  screen_mode_t held_mode;
+  int held_sel;
+  int held_reading;
   uint32_t flash_start;
   uint32_t flash_ms;
   uint8_t buf[DISPLAY_BUF_LEN];
