@@ -95,6 +95,8 @@ static void test_roundtrip(void) {
   in->received_ms = 1000;
   in->received_hh = 14;
   in->received_mm = 32;
+  in->received_month = 12;
+  in->received_mday = 27;
 
   outbox_item_t *o0 = &a.screen.outbox[a.screen.outbox_n++];
   memset(o0, 0, sizeof *o0);
@@ -106,6 +108,9 @@ static void test_roundtrip(void) {
   o0->sent_mm = 1;
   o0->acked_hh = 9;
   o0->acked_mm = 2;
+  o0->sent_month = 11;
+  o0->sent_mday = 30;
+  o0->ack_rssi = -62;
 
   outbox_item_t *o1 = &a.screen.outbox[a.screen.outbox_n++];
   memset(o1, 0, sizeof *o1);
@@ -168,10 +173,15 @@ static void test_roundtrip(void) {
   CHECK(strcmp(b.screen.inbox[0].body, "hi") == 0, "inbox body");
   CHECK_EQ(b.screen.inbox[0].received_hh, 14, "inbox hour");
   CHECK_EQ(b.screen.inbox[0].received_mm, 32, "inbox minute");
+  CHECK_EQ(b.screen.inbox[0].received_month, 12, "inbox month");
+  CHECK_EQ(b.screen.inbox[0].received_mday, 27, "inbox day");
   CHECK_EQ(b.screen.outbox_n, 2, "outbox");
   CHECK_EQ(b.screen.outbox[0].status, OUTBOX_SENT, "sent kept");
   CHECK_EQ(b.screen.outbox[0].sent_hh, 9, "sent hour");
   CHECK_EQ(b.screen.outbox[0].acked_mm, 2, "ack minute");
+  CHECK_EQ(b.screen.outbox[0].sent_month, 11, "sent month");
+  CHECK_EQ(b.screen.outbox[0].sent_mday, 30, "sent day");
+  CHECK_EQ(b.screen.outbox[0].ack_rssi, -62, "strength at the other end");
   CHECK_EQ(b.screen.outbox[1].status, OUTBOX_FAILED, "sending becomes failed");
   CHECK_EQ(b.screen.outbox[1].acked_hh, 255, "no ack clock");
   CHECK_EQ(b.screen.outbox[1].msg_id[0], 7, "message id kept");

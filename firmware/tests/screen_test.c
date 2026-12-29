@@ -1551,7 +1551,88 @@ static void test_tracks_list(void) {
   pass("the Tracks list");
 }
 
+static void test_message_facts(void) {
+  static rig_t a, b;
+  rig_init(&a, 1);
+  rig_init(&b, 2);
+  rig_know(&a, 2, "Bob");
+  rig_know(&b, 1, "Ann");
+  /* Late on New Year's Eve at GMT-4, which is already January in GMT. */
+  a.ram.hh = b.ram.hh = 2;
+  a.ram.year = b.ram.year = 2027;
+  a.ram.month = b.ram.month = 1;
+  a.ram.day = b.ram.day = 1;
+  a.b.screen.tz_hours = -4;
+  rig_compose(&a, &b, 0, true);
+  const outbox_item_t *out = &a.b.screen.outbox[0];
+  CHECK(out->sent_month == 12 && out->sent_mday == 31 && out->sent_hh == 22, "sent on the local day");
+  CHECK(out->ack_rssi == RSSI_NONE, "no strength before an answer");
+  for (int i = 0; i < 30; i++) rig_step(&a, &b, 1000, false);
+  CHECK(out->status == OUTBOX_SENT && out->ack_rssi == -30, "the strength at the other end is kept");
+  const inbox_row_t *in = &b.b.screen.inbox[0];
+  CHECK(in->received_month == 1 && in->received_mday == 1, "received on that pager's day");
+  a.ram.year = 0;
+  rig_compose(&a, &b, 0, true);
+  CHECK(a.b.screen.outbox[0].sent_month == 0, "no date before the clock has one");
+  pass("messages keep their date and strength");
+}
+
+static void solo_turn(solo_t *s, encoder_event_t ev) {
+  emu_hal_push_encoder(&s->ram, ev);
+  solo_tick(s);
+}
+
+static void test_flip_messages(void) {
+  static solo_t s;
+  screen_t *p = solo_init(&s);
+  solo_page(&s, "one");
+  solo_page(&s, "two");
+  solo_page(&s, "three");
+  screen_go_menu(p);
+  p->mode = SCREEN_INBOX;
+  p->sel = 0;
+  solo_press(&s);
+  CHECK(solo_reads(&s, "three"), "the newest is open");
+  solo_turn(&s, ENC_CW);
+  CHECK(solo_reads(&s, "two"), "a turn opens the next one down");
+  solo_turn(&s, ENC_CCW);
+  CHECK(solo_reads(&s, "three"), "and the other way goes back");
+  solo_turn(&s, ENC_CCW);
+  CHECK(solo_reads(&s, "one"), "the ends meet, as in the list");
+  solo_press(&s);
+  CHECK(p->mode == SCREEN_INBOX && p->sel == 2, "leaving selects the one that was open");
+
+  /* Opened from a new beep: flipping away still clears only that beep. */
+  solo_page(&s, "four");
+  solo_page(&s, "five");
+  solo_press(&s);
+  CHECK(solo_reads(&s, "four"), "the oldest new one opens");
+  solo_turn(&s, ENC_CW);
+  CHECK(solo_reads(&s, "three"), "it flips too");
+  solo_back(&s);
+  solo_press(&s);
+  CHECK(solo_reads(&s, "five"), "the other new one is still waiting");
+  solo_back(&s);
+  CHECK(p->mode == SCREEN_INBOX && strcmp(p->inbox[p->sel].body, "one") == 0, "and the place is kept");
+
+  memset(p->outbox, 0, 3 * sizeof p->outbox[0]);
+  p->outbox_n = 3;
+  for (int i = 0; i < 3; i++) p->outbox[i].status = OUTBOX_SENT;
+  p->mode = SCREEN_OUTREAD;
+  p->reading = 0;
+  solo_turn(&s, ENC_CW);
+  CHECK(p->mode == SCREEN_OUTREAD && p->reading == 1, "the outbox flips");
+  solo_turn(&s, ENC_CCW);
+  solo_turn(&s, ENC_CCW);
+  CHECK(p->reading == 2, "and wraps");
+  solo_back(&s);
+  CHECK(p->mode == SCREEN_OUTBOX && p->sel == 2, "back selects the one that was open");
+  pass("the knob flips between messages");
+}
+
 int main(void) {
+  test_flip_messages();
+  test_message_facts();
   test_tracking_stays();
   test_tracks_list();
   test_alert_returns();

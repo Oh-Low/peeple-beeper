@@ -18,6 +18,7 @@
 
 #define PAGE_KEEP_MAX 256
 #define CLOCK_NONE 255
+#define RSSI_NONE 127
 #define SCREEN_SLIDE_MS 200
 
 typedef enum {
@@ -69,6 +70,9 @@ typedef struct {
   uint32_t received_ms;
   uint8_t received_hh;
   uint8_t received_mm;
+  /* Local date. Month 0 is unknown. */
+  uint8_t received_month;
+  uint8_t received_mday;
   /* For the alert only. Not saved. */
   uint8_t beeple;
 } inbox_row_t;
@@ -82,6 +86,10 @@ typedef struct {
   uint8_t sent_mm;
   uint8_t acked_hh;
   uint8_t acked_mm;
+  uint8_t sent_month;
+  uint8_t sent_mday;
+  /* How strongly the other pager heard it. RSSI_NONE until it answers. */
+  int8_t ack_rssi;
   /* All zero on a row saved before ids were kept. */
   uint8_t msg_id[PAGE_MSG_ID_LEN];
 } outbox_item_t;

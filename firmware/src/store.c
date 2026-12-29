@@ -11,7 +11,7 @@
 #define MAGIC1 0x42
 #define MAGIC2 0x30
 #define MAGIC3 0x31
-#define STORE_VERSION 16
+#define STORE_VERSION 17
 #define STATUS_SENDING 0
 #define STATUS_SENT 1
 #define STATUS_FAILED 2
@@ -179,6 +179,7 @@ static size_t encode_slice(beeper_t *b, const inbox_row_t *inbox, int inbox_n,
     if (!w_str(&w, p->from, PAGE_FROM_MAX) || !w_str(&w, p->body, PAGE_BODY_MAX)) return (size_t)-1;
     if (!w_u8(&w, i8_store(p->rssi)) || !w_u32(&w, p->received_ms)) return (size_t)-1;
     if (!w_u8(&w, p->received_hh) || !w_u8(&w, p->received_mm)) return (size_t)-1;
+    if (!w_u8(&w, p->received_month) || !w_u8(&w, p->received_mday)) return (size_t)-1;
   }
 
   if (!w_u16(&w, (uint16_t)outbox_n)) return (size_t)-1;
@@ -191,6 +192,8 @@ static size_t encode_slice(beeper_t *b, const inbox_row_t *inbox, int inbox_n,
     if (!w_u8(&w, row->sent_hh) || !w_u8(&w, row->sent_mm)) return (size_t)-1;
     if (!w_u8(&w, row->acked_hh) || !w_u8(&w, row->acked_mm)) return (size_t)-1;
     if (!w_raw(&w, row->msg_id, PAGE_MSG_ID_LEN)) return (size_t)-1;
+    if (!w_u8(&w, row->sent_month) || !w_u8(&w, row->sent_mday)) return (size_t)-1;
+    if (!w_u8(&w, i8_store(row->ack_rssi))) return (size_t)-1;
   }
 
   if (!w_u8(&w, b->locate.saved_fix ? 1 : 0)) return (size_t)-1;
@@ -265,6 +268,12 @@ static bool read_outbox_row(reader_t *r, uint8_t ver, outbox_item_t *row) {
     row->acked_mm = r_u8(r);
   }
   if (ver >= 16) r_raw(r, row->msg_id, PAGE_MSG_ID_LEN);
+  row->ack_rssi = RSSI_NONE;
+  if (ver >= 17) {
+    row->sent_month = r_u8(r);
+    row->sent_mday = r_u8(r);
+    row->ack_rssi = (int8_t)from_i8(r_u8(r));
+  }
   return r->ok;
 }
 
@@ -320,6 +329,10 @@ bool store_apply(beeper_t *b, const uint8_t *bytes, size_t len) {
     if (ver >= 2) {
       inbox[i].received_hh = r_u8(&r);
       inbox[i].received_mm = r_u8(&r);
+    }
+    if (ver >= 17) {
+      inbox[i].received_month = r_u8(&r);
+      inbox[i].received_mday = r_u8(&r);
     }
     if (!r.ok) return false;
   }
