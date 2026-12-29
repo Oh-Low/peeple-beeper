@@ -486,6 +486,7 @@ static void leave_send(screen_t *screen, const hal_t *hal) {
 #define BEEPLE_SPAN_N 2
 #define BEEPLE_GAME_N 3
 #define BEEPLE_GAME_FISHING 0
+#define BEEPLE_GAME_FARMING 1
 #define BEEPLE_GAME_MUSIC 2
 #define BEEPLE_BODY_Y 22
 #define BEEPLE_GAME_Y 21
@@ -505,6 +506,10 @@ static int tracks_list(screen_t *screen, locate_grant_t out[TRACK_GRANT_MAX]) {
 
 static void beeple_turn(screen_t *screen, const hal_t *hal, int dir) {
   if (fishing_playing(&screen->fish)) return;
+  if (farming_playing(&screen->farm)) {
+    farming_turn(&screen->farm, dir);
+    return;
+  }
   if (music_open(&screen->music)) {
     music_turn(&screen->music, dir);
     return;
@@ -676,6 +681,10 @@ static void on_back(screen_t *screen, const hal_t *hal) {
     }
     if (fishing_playing(&screen->fish)) {
       fishing_stop(&screen->fish, hal);
+      return;
+    }
+    if (farming_playing(&screen->farm)) {
+      farming_stop(&screen->farm, hal);
       return;
     }
     if (screen->beeple_focus) {
@@ -873,12 +882,20 @@ static int on_press(screen_t *screen, const hal_t *hal) {
       fishing_press(&screen->fish, hal);
       return NAV_STAY;
     }
+    if (farming_playing(&screen->farm)) {
+      farming_press(&screen->farm, hal);
+      return NAV_STAY;
+    }
     if (!beeple_sliding(screen, hal) && screen->beeple_focus == 0) {
       screen->beeple_focus = 1;
     } else if (!beeple_sliding(screen, hal) && screen->beeple_focus == 1 &&
                screen->beeple_page == BEEPLE_PAGE_GAMES &&
                screen->beeple_game == BEEPLE_GAME_FISHING) {
       fishing_start(&screen->fish, hal);
+    } else if (!beeple_sliding(screen, hal) && screen->beeple_focus == 1 &&
+               screen->beeple_page == BEEPLE_PAGE_GAMES &&
+               screen->beeple_game == BEEPLE_GAME_FARMING) {
+      farming_start(&screen->farm, hal);
     } else if (!beeple_sliding(screen, hal) && screen->beeple_focus == 1 &&
                screen->beeple_page == BEEPLE_PAGE_GAMES &&
                screen->beeple_game == BEEPLE_GAME_MUSIC) {
@@ -1420,37 +1437,6 @@ static void draw_beeple_game_art(uint8_t *buf, int game) {
       "...#...#.....#....#...............",
       "...#...#.....#....#...............",
   };
-  static const char *farming[] = {
-      "..###...............................................",
-      "..#.##..........########............................",
-      "..#..##.......##........#......#....................",
-      "..#...##...#####.........#.....#....................",
-      "..#....####....#.........####..#....................",
-      "..#.............#.......#....#.#....................",
-      "..##.............#######.....####...................",
-      "...####.........#.......#....#.#....................",
-      "......#########..##...##..###..#....................",
-      "..............##############...#....................",
-      "...............#........#......#....................",
-      "...............#........#...........................",
-      ".......######################.......................",
-      "......##.....................#......................",
-      "......####...................#......................",
-      "..........######...........##.......................",
-      "................###########.........................",
-      "",
-      "",
-      "............................................#..####.",
-      "...........................................#.#.#..#.",
-      "........................#.................#...##..#.",
-      "#.......#.......#......#.#...............#.....#..#.",
-      "##.....###.....##.....#...#.............#.......#.#.",
-      "#.#...#.#.#...#.#......#.#.............#.........##.",
-      "#..###..#..###..#.....#...#...........#...........#.",
-      "#.......#.......#....#.....#.........###############",
-      "#.......#.......#.....#...#............#.........#..",
-      "#.......#.......#....#.....#...........#.........#..",
-  };
   static const char *music[] = {
       "################....",
       "################....",
@@ -1474,7 +1460,7 @@ static void draw_beeple_game_art(uint8_t *buf, int game) {
   };
   if (game == BEEPLE_GAME_FISHING) draw_icon(buf, 9, 33, fishing, 31);
   else if (game == BEEPLE_GAME_MUSIC) draw_icon(buf, 23, 34, music, 19);
-  else draw_icon(buf, 2, 35, farming, 29);
+  else draw_icon(buf, 2, 35, farm_scene, FARM_SCENE_H);
 }
 
 static void draw_beeple_game_label(uint8_t *buf, int game, bool marked) {
@@ -2387,6 +2373,7 @@ void screen_render(screen_t *screen, const hal_t *hal) {
   else if (screen->mode == SCREEN_BEEPLE) {
     if (music_open(&screen->music)) music_draw(&screen->music, buf);
     else if (fishing_playing(&screen->fish)) fishing_draw(&screen->fish, hal, buf);
+    else if (farming_playing(&screen->farm)) farming_draw(&screen->farm, buf);
     else draw_beeple(screen, hal, buf);
   }
   else if (screen->mode == SCREEN_TRACKASK) draw_track_ask(screen, hal, buf);
@@ -2586,6 +2573,19 @@ void screen_poll_fish(screen_t *screen, const hal_t *hal) {
     return;
   }
   fishing_poll(&screen->fish, hal);
+  /* Tipping is not a touch, so hold the light on through the fight. */
+  if (screen->fish.phase == FISH_POND) screen->light_since = hal->now_ms(hal->ctx);
+}
+
+void screen_poll_farm(screen_t *screen, const hal_t *hal) {
+  if (!screen || !hal || !farming_playing(&screen->farm)) return;
+  if (screen->mode != SCREEN_BEEPLE) {
+    farming_dismiss(&screen->farm);
+    return;
+  }
+  farming_poll(&screen->farm, hal);
+  /* A steady stretch can go a while without a touch. */
+  if (screen->farm.phase == FARM_FLY) screen->light_since = hal->now_ms(hal->ctx);
 }
 
 void screen_poll_fish_end(screen_t *screen, const hal_t *hal) {
@@ -2703,6 +2703,7 @@ void screen_poll_send(screen_t *screen, const hal_t *hal) {
   if (screen->mode == SCREEN_SETTINGS) stop_output_tests(screen, hal);
   if (screen->mode == SCREEN_BEEPLE && music_open(&screen->music)) music_stop(&screen->music, hal);
   if (screen->mode == SCREEN_BEEPLE && fishing_playing(&screen->fish)) fishing_stop(&screen->fish, hal);
+  if (screen->mode == SCREEN_BEEPLE && farming_playing(&screen->farm)) farming_stop(&screen->farm, hal);
   screen->mode = SCREEN_SENT;
 }
 
@@ -2757,6 +2758,7 @@ void screen_reset(screen_t *screen) {
   screen->beeple_span = 0;
   screen->beeple_game = 0;
   screen->fish.phase = FISH_OFF;
+  screen->farm.phase = FARM_OFF;
   memset(&screen->music, 0, sizeof screen->music);
   memset(&screen->songs, 0, sizeof screen->songs);
   memset(&screen->step_det, 0, sizeof screen->step_det);

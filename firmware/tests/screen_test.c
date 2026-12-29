@@ -638,6 +638,210 @@ static void test_beeple_games(void) {
   pass("beeple games");
 }
 
+static void pond_run(pond_t *pond, emu_hal_t *ram, const hal_t *hal, int ms) {
+  for (int t = 0; t < ms; t += 20) {
+    ram->now_ms += 20;
+    pond_poll(pond, hal);
+  }
+}
+
+static void test_pond(void) {
+  emu_hal_t ram;
+  hal_t hal;
+  pond_t pond;
+  beeper_t b;
+  int32_t x, y;
+  int middle = 0, ends = 0;
+  emu_hal_init(&ram, &hal);
+  ram.now_ms = 10000;
+
+  /* Held at a slant from the start: that is level. */
+  emu_hal_set_accel(&ram, 100, 400, 900);
+  pond_start(&pond, &hal);
+  x = pond.aim_x;
+  y = pond.aim_y;
+  pond_run(&pond, &ram, &hal, 1000);
+  CHECK(pond.aim_x == x && pond.aim_y == y, "the angle at the hook is level");
+  emu_hal_set_accel(&ram, -150, 400, 900);
+  pond_run(&pond, &ram, &hal, 500);
+  CHECK(pond.aim_x > x && pond.aim_y == y, "right edge down moves the crosshair right");
+  emu_hal_set_accel(&ram, 100, 400, 900);
+  pond_run(&pond, &ram, &hal, 500);
+  x = pond.aim_x;
+  emu_hal_set_accel(&ram, 100, 650, 900);
+  pond_run(&pond, &ram, &hal, 500);
+  CHECK(pond.aim_x == x && pond.aim_y > y, "bottom edge down moves it down");
+  emu_hal_set_accel(&ram, 1000, -1000, 0);
+  pond_run(&pond, &ram, &hal, 10000);
+  CHECK(pond.aim_x >= 0 && pond.aim_y >= 0, "the crosshair stays in the pond");
+
+  /* A sensor that only answers late still takes its first reading as level. */
+  pond_start(&pond, &hal);
+  emu_hal_set_accel(&ram, 300, 300, 900);
+  ram.vibe_until = ram.now_ms + 1000;
+  pond_run(&pond, &ram, &hal, 2000);
+  CHECK(pond.aim_x == 58 * POND_PX && pond.aim_y == 32 * POND_PX, "a late reading does not pull");
+
+  pond_start(&pond, &hal);
+  for (int i = 0; i < 3000; i++) {
+    pond_run(&pond, &ram, &hal, 20);
+    CHECK(pond.fish.x >= 0 && pond.fish.x < 117 * POND_PX && pond.fish.y >= 0 &&
+              pond.fish.y < DISPLAY_HEIGHT * POND_PX,
+          "the fish stays in the pond");
+  }
+
+  /* Sit on the fish, then off it. */
+  pond_start(&pond, &hal);
+  pond_run(&pond, &ram, &hal, 320);
+  for (int i = 0; i < 100; i++) {
+    pond.aim_x = pond.fish.x;
+    pond.aim_y = pond.fish.y;
+    pond_run(&pond, &ram, &hal, 20);
+  }
+  CHECK(pond.on_fish && pond.fill == 200, "the bar fills on the fish");
+  for (int i = 0; i < 50; i++) {
+    pond.aim_x = pond.fish.x < 58 * POND_PX ? 110 * POND_PX : 6 * POND_PX;
+    pond_run(&pond, &ram, &hal, 20);
+  }
+  CHECK(!pond.on_fish && pond.fill == 150, "the bar drains off the fish");
+
+  beeper_init(&b);
+  b.screen.mode = SCREEN_BEEPLE;
+  b.screen.fish.phase = FISH_POND;
+  pond_start(&b.screen.fish.pond, &hal);
+  for (int i = 0; i < 400 && b.screen.fish.phase == FISH_POND; i++) {
+    b.screen.fish.pond.aim_x = b.screen.fish.pond.fish.x;
+    b.screen.fish.pond.aim_y = b.screen.fish.pond.fish.y;
+    ram.now_ms += 20;
+    screen_poll_fish(&b.screen, &hal);
+  }
+  CHECK(b.screen.fish.phase == FISH_CAUGHT, "a full bar lands the fish");
+  CHECK(b.screen.fish.weight >= 50 && b.screen.fish.weight <= 200, "it has a weight");
+
+  for (int i = 0; i < 10000; i++) {
+    int w = pond_weigh(&pond, &hal);
+    CHECK(w >= 50 && w <= 200, "the weight is from 5 to 20");
+    if (w >= 100 && w <= 150) middle++;
+    if (w < 70 || w > 180) ends++;
+  }
+  snprintf(g_px, sizeof g_px, "weights: %d middle, %d ends", middle, ends);
+  CHECK(middle > 6500 && ends < 500 && ends > 0, g_px);
+  pass("pond");
+}
+
+static void farm_run(farming_t *farm, emu_hal_t *ram, const hal_t *hal, int ms) {
+  for (int t = 0; t < ms; t += 20) {
+    ram->now_ms += 20;
+    farming_poll(farm, hal);
+  }
+}
+
+/* An empty sky: nothing else comes in for a long while. */
+static void farm_open(farming_t *farm, const hal_t *hal) {
+  farming_start(farm, hal);
+  farm->gap = 30000 * FARM_PX;
+  farm->ufo_wait = 60000;
+}
+
+static void test_farming(void) {
+  emu_hal_t ram;
+  hal_t hal;
+  farming_t farm;
+  beeper_t b;
+  page_t page;
+  int y;
+  emu_hal_init(&ram, &hal);
+  ram.now_ms = 10000;
+
+  farm_open(&farm, &hal);
+  y = farm.y;
+  farming_turn(&farm, 1);
+  farm_run(&farm, &ram, &hal, 200);
+  CHECK(farm.y > y, "clockwise flies lower");
+  farming_turn(&farm, -1);
+  farming_turn(&farm, -1);
+  farm_run(&farm, &ram, &hal, 200);
+  CHECK(farm.y < y, "the other way flies higher");
+  for (int i = 0; i < 50; i++) farming_turn(&farm, -1);
+  farm_run(&farm, &ram, &hal, 1000);
+  CHECK(farm.y == 0, "the top is the limit");
+  for (int i = 0; i < 50; i++) farming_turn(&farm, 1);
+  farm_run(&farm, &ram, &hal, 1000);
+  CHECK(farm.phase == FARM_FLY && farm.y > 30, "the plane does not fly into the ground");
+
+  /* A carrot top about to pass under the hook. Kind 1 is a carrot. */
+  farm.things[0] = (farm_thing_t){.kind = 1, .y = 50, .x = 16 * FARM_PX};
+  farm_run(&farm, &ram, &hal, 1000);
+  CHECK(farm.score == 0, "flying over a carrot is not enough");
+  farm.things[0] = (farm_thing_t){.kind = 1, .y = 50, .x = 16 * FARM_PX};
+  farming_press(&farm, &hal);
+  farm_run(&farm, &ram, &hal, 200);
+  CHECK(farm.score == 1 && farm.carrying, "the hook picks up a carrot");
+  farm_run(&farm, &ram, &hal, 1000);
+  CHECK(farm.hook == 0 && !farm.carrying && farm.score == 1, "the hook comes back up");
+
+  farm_open(&farm, &hal);
+  farm.y = farm.goal_y = 0;
+  farm.things[0] = (farm_thing_t){.kind = 1, .y = 50, .x = 16 * FARM_PX};
+  farming_press(&farm, &hal);
+  farm_run(&farm, &ram, &hal, 1000);
+  CHECK(farm.score == 0, "the hook does not reach the ground from the top");
+
+  /* Kind 2 is a building. */
+  farm_open(&farm, &hal);
+  farm.y = farm.goal_y = 36;
+  farm.score = 7;
+  farm.things[0] = (farm_thing_t){.kind = 2, .extra = 10, .y = 34, .x = 45 * FARM_PX};
+  farm_run(&farm, &ram, &hal, 3000);
+  CHECK(farm.phase == FARM_OVER && farm.score == 7, "a building ends the flight and keeps the score");
+  farm.since = ram.now_ms;
+  farming_press(&farm, &hal);
+  CHECK(farm.phase == FARM_OVER, "a late press does not skip the score");
+  ram.now_ms += FARM_OVER_MS;
+  farming_press(&farm, &hal);
+  CHECK(farm.phase == FARM_FLY && farm.score == 0, "a press flies again");
+
+  farm_open(&farm, &hal);
+  farm_run(&farm, &ram, &hal, 1000);
+  int32_t slow = farm.travel;
+  farm_run(&farm, &ram, &hal, 90000);
+  int32_t mark = farm.travel;
+  farm_run(&farm, &ram, &hal, 1000);
+  int32_t fast = farm.travel - mark;
+  CHECK(fast > slow * 19 / 10 && fast < slow * 21 / 10, "a long flight gets to twice the speed");
+  farm_run(&farm, &ram, &hal, 20000);
+  mark = farm.travel;
+  farm_run(&farm, &ram, &hal, 1000);
+  CHECK(farm.travel - mark == fast, "and no faster");
+  farming_start(&farm, &hal);
+  CHECK(farm.steps == 0, "the next flight starts slow again");
+
+  /* The UFO: it warns, then shoots where the plane was. */
+  farm_open(&farm, &hal);
+  farm.ufo_wait = 1;
+  for (int i = 0; i < 500 && farm.ufo_charge == 0; i++) farm_run(&farm, &ram, &hal, 20);
+  CHECK(farm.ufo_on && farm.ufo_charge > 0 && !farm.shot_on, "the UFO lights up before it shoots");
+  farm_run(&farm, &ram, &hal, 3000);
+  CHECK(farm.phase == FARM_OVER, "a shot brings the plane down");
+  farm_open(&farm, &hal);
+  farm.ufo_wait = 1;
+  for (int i = 0; i < 3000 && (i < 10 || farm.ufo_on); i++) {
+    if (farm.shot_on && farm.shot_x > 100 * FARM_PX) farm.goal_y = farm.shot_y > 24 ? 4 : 38;
+    farm_run(&farm, &ram, &hal, 20);
+  }
+  CHECK(farm.phase == FARM_FLY && !farm.ufo_on && farm.ufo_wait > 0, "dodge its shots and the UFO leaves");
+
+  beeper_init(&b);
+  fill_page(&page);
+  b.screen.mode = SCREEN_BEEPLE;
+  farming_start(&b.screen.farm, &hal);
+  screen_on_page(&b.screen, &hal, &page);
+  screen_poll_farm(&b.screen, &hal);
+  CHECK(b.screen.farm.phase == FARM_OFF && ram.vibe_ms == 250 && b.screen.mode == SCREEN_ALERT,
+        "a page ends the flight and keeps its buzz");
+  pass("farming");
+}
+
 static void test_fishing(void) {
   beeper_t b;
   emu_hal_t ram;
@@ -645,7 +849,7 @@ static void test_fishing(void) {
   uint8_t calm_buf[DISPLAY_BUF_LEN];
   uint8_t bite_buf[DISPLAY_BUF_LEN];
   uint32_t wait;
-  int bar, letters, y, x;
+  int y, x;
   bool differ;
   page_t page;
   beeper_init(&b);
@@ -658,7 +862,11 @@ static void test_fishing(void) {
   ram.now_ms = 10000;
   emu_hal_push_encoder(&ram, ENC_PRESS);
   screen_input(&b.screen, &hal);
-  CHECK(b.screen.fish.phase == 0, "farming does not start a game");
+  CHECK(b.screen.fish.phase == 0 && b.screen.farm.phase == FARM_FLY, "clicking Farming starts the plane");
+  emu_hal_push_back(&ram);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.farm.phase == FARM_OFF && b.screen.mode == SCREEN_BEEPLE && b.screen.beeple_focus == 1,
+        "back leaves Farming for the games menu");
 
   b.screen.beeple_game = 0;
   emu_hal_push_encoder(&ram, ENC_PRESS);
@@ -695,16 +903,16 @@ static void test_fishing(void) {
 
   emu_hal_push_encoder(&ram, ENC_PRESS);
   screen_input(&b.screen, &hal);
-  CHECK(b.screen.fish.phase == 3 && ram.vibe_ms == 0, "a click during the bite catches");
-  screen_render(&b.screen, &hal);
-  bar = 0;
-  letters = 0;
-  for (x = 0; x < DISPLAY_WIDTH; x++) {
-    if (pixel(ram.display, x, 26)) bar++;
-    if (pixel(ram.display, x, 28)) letters++;
-  }
-  snprintf(g_px, sizeof g_px, "caught bar %d letters %d", bar, letters);
-  CHECK(bar > 96 && letters < bar, g_px);
+  CHECK(b.screen.fish.phase == FISH_POND && ram.vibe_ms == 0, "a click during the bite hooks it");
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.fish.phase == FISH_POND, "a click does nothing in the fight");
+  b.screen.fish.phase = FISH_CAUGHT;
+  b.screen.fish.since = ram.now_ms;
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.fish.phase == FISH_CAUGHT, "a click does not skip the fish dropping in");
+  ram.now_ms += POND_DROP_MS;
 
   emu_hal_push_encoder(&ram, ENC_PRESS);
   screen_input(&b.screen, &hal);
@@ -735,7 +943,7 @@ static void test_fishing(void) {
   emu_hal_push_encoder(&ram, ENC_PRESS);
   ram.now_ms = b.screen.fish.since + 400;
   beeper_tick(&b, &hal);
-  CHECK(b.screen.fish.phase == 3, "a click during the bite still catches when the tick is late");
+  CHECK(b.screen.fish.phase == FISH_POND, "a click during the bite still hooks when the tick is late");
 
   fill_page(&page);
   b.screen.mode = SCREEN_BEEPLE;
@@ -770,6 +978,8 @@ static void test_music(void) {
   emu_hal_push_encoder(&ram, ENC_PRESS);
   screen_input(&b.screen, &hal);
   CHECK(!b.screen.music.open, "farming does not open the sequencer");
+  emu_hal_push_back(&ram);
+  screen_input(&b.screen, &hal);
 
   b.screen.beeple_game = 2;
   screen_render(&b.screen, &hal);
@@ -1647,6 +1857,8 @@ int main(void) {
   test_stay_press();
   test_beeple_windows();
   test_beeple_games();
+  test_pond();
+  test_farming();
   test_fishing();
   test_music();
   test_send_takes_over();

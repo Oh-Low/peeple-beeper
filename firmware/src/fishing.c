@@ -40,11 +40,15 @@ void fishing_dismiss(fishing_t *fish) {
 void fishing_press(fishing_t *fish, const hal_t *hal) {
   if (!fish || fish->phase == FISH_OFF) return;
   if (fish->phase == FISH_BITE) {
-    fish->phase = FISH_CAUGHT;
+    fish->phase = FISH_POND;
     hal->vibe(hal->ctx, 0);
+    pond_start(&fish->pond, hal);
     return;
   }
-  if (fish->phase == FISH_CAUGHT) fishing_start(fish, hal);
+  if (fish->phase == FISH_CAUGHT &&
+      elapsed_u32(hal->now_ms(hal->ctx), fish->since) >= POND_DROP_MS) {
+    fishing_start(fish, hal);
+  }
 }
 
 void fishing_poll(fishing_t *fish, const hal_t *hal) {
@@ -62,6 +66,12 @@ void fishing_poll(fishing_t *fish, const hal_t *hal) {
     fish->phase = FISH_BITE;
     fish->since = fish->next;
     hal->vibe(hal->ctx, (uint16_t)(FISH_BITE_MS - late));
+    return;
+  }
+  if (fish->phase == FISH_POND && pond_poll(&fish->pond, hal)) {
+    fish->phase = FISH_CAUGHT;
+    fish->since = now;
+    fish->weight = pond_weigh(&fish->pond, hal);
   }
 }
 
@@ -218,26 +228,19 @@ static void draw_fish_line(uint8_t *buf, int bob) {
   }
 }
 
-static void draw_fish_caught(uint8_t *buf) {
-  const char *msg = "FISH CAUGHT";
-  int w = display_text_width(msg);
-  int x = (DISPLAY_WIDTH - w) / 2;
-  int y = 28;
-  int y0 = y - 2;
-  int h = CHAR_H + 4;
-  for (int row = 0; row < h; row++) {
-    for (int col = 0; col < DISPLAY_WIDTH; col++) display_set_pixel(buf, col, y0 + row, false);
-  }
-  display_draw_text(buf, x, y, msg);
-  display_invert_rect(buf, 0, y0, DISPLAY_WIDTH, h);
-}
-
 void fishing_draw(const fishing_t *fish, const hal_t *hal, uint8_t *buf) {
   uint32_t now = hal->now_ms(hal->ctx);
+  if (fish->phase == FISH_POND) {
+    pond_draw(&fish->pond, buf);
+    return;
+  }
+  if (fish->phase == FISH_CAUGHT) {
+    pond_draw_catch(&fish->pond, fish->weight, elapsed_u32(now, fish->since), buf);
+    return;
+  }
   int bob = fish_bob(now);
   bool noisy = fish->phase == FISH_BITE;
   draw_fish_waves(buf, 64, 38, now, noisy);
   draw_fish_bobber(buf, 45, 8 + bob);
   draw_fish_line(buf, bob);
-  if (fish->phase == FISH_CAUGHT) draw_fish_caught(buf);
 }

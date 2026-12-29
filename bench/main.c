@@ -25,6 +25,7 @@
 #define GRID_STEP_FAST 25
 #define HEAD_STEP 15
 #define HEAD_STEP_FAST 45
+#define TIP_MG 250
 
 /* Compact panel: a compass, one status line, then two button rows. */
 #define PAD 6
@@ -295,6 +296,18 @@ static void local_now(struct tm *out) {
 #endif
 }
 
+/* The arrow keys tip the focused pager while it is fighting a fish. */
+static void tip_with_arrows(radio_t *r, bool focused) {
+  const Uint8 *key = SDL_GetKeyboardState(NULL);
+  if (r->beeper.screen.fish.phase != FISH_POND) {
+    r->ram.accel_set = false;
+    return;
+  }
+  int right = focused ? key[SDL_SCANCODE_RIGHT] - key[SDL_SCANCODE_LEFT] : 0;
+  int down = focused ? key[SDL_SCANCODE_DOWN] - key[SDL_SCANCODE_UP] : 0;
+  emu_hal_set_accel(&r->ram, -right * TIP_MG, down * TIP_MG, 1000);
+}
+
 static void tick_all(void) {
   uint32_t now = emu_now_ms();
   struct tm local;
@@ -306,6 +319,7 @@ static void tick_all(void) {
     g_radios[i].ram.year = (uint16_t)(local.tm_year + 1900);
     g_radios[i].ram.month = (uint8_t)(local.tm_mon + 1);
     g_radios[i].ram.day = (uint8_t)local.tm_mday;
+    tip_with_arrows(&g_radios[i], i == g_focus);
     beeper_tick(&g_radios[i].beeper, &g_radios[i].hal);
     nvm_save_file(&g_radios[i]);
   }
