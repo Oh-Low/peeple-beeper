@@ -1461,7 +1461,99 @@ static void test_alert_and_other_notices(void) {
   pass("messages and other notices");
 }
 
+/* Bob asks before he answers, and has a stored position. */
+static void rig_track(rig_t *a, rig_t *b) {
+  rig_init(a, 1);
+  rig_init(b, 2);
+  rig_know(a, 2, "Bob");
+  rig_know(b, 1, "Ann");
+  b->b.locate.track_open = false;
+  b->b.locate.saved_fix = true;
+  b->b.locate.saved_lat = 1000;
+}
+
+/* Ann picks Bob, and Bob allows it. */
+static void rig_allow(rig_t *a, rig_t *b) {
+  a->b.screen.mode = SCREEN_LOCATE;
+  a->b.screen.sel = 1;
+  emu_hal_push_encoder(&a->ram, ENC_PRESS);
+  for (int i = 0; i < 20 && b->b.screen.mode != SCREEN_TRACKASK; i++) rig_step(a, b, 500, false);
+  b->b.screen.sel = 0;
+  emu_hal_push_encoder(&b->ram, ENC_PRESS);
+  for (int i = 0; i < 4; i++) rig_step(a, b, 500, false);
+}
+
+static void test_tracking_stays(void) {
+  static rig_t a, b;
+  rig_track(&a, &b);
+  rig_allow(&a, &b);
+  CHECK(a.b.screen.mode == SCREEN_LOCREAD && a.b.locate.status == LOCATE_FOUND, "Ann sees Bob");
+  int sent = a.sent;
+  b.b.locate.saved_lat = 2000;
+  emu_hal_push_encoder(&a.ram, ENC_PRESS);
+  for (int i = 0; i < 4; i++) rig_step(&a, &b, 500, false);
+  CHECK(a.b.screen.mode == SCREEN_LOCREAD, "a press does not leave tracking");
+  CHECK(a.sent > sent && a.b.locate.their_lat == 2000, "it asks for the position again");
+  CHECK(b.b.screen.mode != SCREEN_TRACKASK, "Bob is not asked twice");
+
+  a.b.locate.status = LOCATE_DENIED;
+  emu_hal_push_encoder(&a.ram, ENC_PRESS);
+  rig_step(&a, &b, 500, true);
+  CHECK(a.b.screen.mode == SCREEN_LOCATING, "a press after a refusal asks again");
+  for (int i = 0; i < 40; i++) rig_step(&a, &b, 500, false);
+  CHECK(a.b.screen.mode == SCREEN_LOCREAD, "and the answer opens");
+  emu_hal_push_back(&a.ram);
+  rig_step(&a, &b, 500, false);
+  CHECK(a.b.screen.mode == SCREEN_LOCATE, "Back leaves");
+  pass("tracking stays until Back");
+}
+
+static void test_tracks_list(void) {
+  static rig_t a, b;
+  rig_track(&a, &b);
+  rig_allow(&a, &b);
+  locate_grant_t grants[TRACK_GRANT_MAX];
+  CHECK(locate_grants(&b.b.locate, grants) == 1, "Ann is allowed");
+  screen_t *p = &b.b.screen;
+  p->mode = SCREEN_PEEPLE;
+  p->sel = 2;
+  emu_hal_push_encoder(&b.ram, ENC_PRESS);
+  rig_step(&a, &b, 500, false);
+  CHECK(p->mode == SCREEN_TRACKS, "Tracks opens from Peeple");
+  rig_step(&a, &b, 500, false);
+  emu_hal_push_encoder(&b.ram, ENC_PRESS);
+  rig_step(&a, &b, 500, false);
+  CHECK(locate_grants(&b.b.locate, grants) == 0 && p->mode == SCREEN_TRACKS, "a press stops Ann");
+  emu_hal_push_encoder(&b.ram, ENC_PRESS);
+  emu_hal_push_encoder(&b.ram, ENC_CW);
+  rig_step(&a, &b, 500, false);
+  CHECK(p->mode == SCREEN_TRACKS && p->sel == 0, "an empty list takes a press and a turn");
+
+  /* Ann asks again, from the tracking screen. */
+  emu_hal_push_encoder(&a.ram, ENC_PRESS);
+  for (int i = 0; i < 20 && p->mode != SCREEN_TRACKASK; i++) rig_step(&a, &b, 500, false);
+  CHECK(p->mode == SCREEN_TRACKASK, "Bob is asked again");
+  p->sel = 0;
+  emu_hal_push_encoder(&b.ram, ENC_PRESS);
+  rig_step(&a, &b, 500, false);
+  CHECK(p->mode == SCREEN_TRACKS && locate_grants(&b.b.locate, grants) == 1,
+        "the answer returns to the list, with Ann on it");
+  rig_step(&a, &b, 500, false);
+  emu_hal_push_back(&b.ram);
+  rig_step(&a, &b, 500, false);
+  CHECK(p->mode == SCREEN_PEEPLE && p->sel == 2, "Back goes to Tracks on Peeple");
+
+  rig_step(&a, &b, TRACK_ALLOW_MS, false);
+  CHECK(locate_grants(&b.b.locate, grants) == 0, "it ends after 30 minutes");
+  rig_step(&a, &b, 0x7fffffffu, false);
+  rig_step(&a, &b, 1000, false);
+  CHECK(locate_grants(&b.b.locate, grants) == 0, "and stays ended when the clock is half way round");
+  pass("the Tracks list");
+}
+
 int main(void) {
+  test_tracking_stays();
+  test_tracks_list();
   test_alert_returns();
   test_alert_queue();
   test_alert_and_other_notices();
