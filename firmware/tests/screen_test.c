@@ -1551,7 +1551,34 @@ static void test_tracks_list(void) {
   pass("the Tracks list");
 }
 
+static void test_message_facts(void) {
+  static rig_t a, b;
+  rig_init(&a, 1);
+  rig_init(&b, 2);
+  rig_know(&a, 2, "Bob");
+  rig_know(&b, 1, "Ann");
+  /* Late on New Year's Eve at GMT-4, which is already January in GMT. */
+  a.ram.hh = b.ram.hh = 2;
+  a.ram.year = b.ram.year = 2027;
+  a.ram.month = b.ram.month = 1;
+  a.ram.day = b.ram.day = 1;
+  a.b.screen.tz_hours = -4;
+  rig_compose(&a, &b, 0, true);
+  const outbox_item_t *out = &a.b.screen.outbox[0];
+  CHECK(out->sent_month == 12 && out->sent_mday == 31 && out->sent_hh == 22, "sent on the local day");
+  CHECK(out->ack_rssi == RSSI_NONE, "no strength before an answer");
+  for (int i = 0; i < 30; i++) rig_step(&a, &b, 1000, false);
+  CHECK(out->status == OUTBOX_SENT && out->ack_rssi == -30, "the strength at the other end is kept");
+  const inbox_row_t *in = &b.b.screen.inbox[0];
+  CHECK(in->received_month == 1 && in->received_mday == 1, "received on that pager's day");
+  a.ram.year = 0;
+  rig_compose(&a, &b, 0, true);
+  CHECK(a.b.screen.outbox[0].sent_month == 0, "no date before the clock has one");
+  pass("messages keep their date and strength");
+}
+
 int main(void) {
+  test_message_facts();
   test_tracking_stays();
   test_tracks_list();
   test_alert_returns();

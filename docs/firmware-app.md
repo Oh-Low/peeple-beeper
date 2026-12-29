@@ -48,7 +48,7 @@ Assume two units already paired (see [Pairing UX](#pairing-ux-vs-protocol)).
 **Receipt**
 
 5. Dest decrypts, ACKs. Origin `beeper_sessions_tick` sets radio `delivered`. Next `screen_poll_send` marks the first `sending` outbox row **sent**, stamps **ack** HH:MM from `hal->clock`, and (unless you are pairing, editing text, or looking at a message or tracking notice) opens **Success**: `BEEP` / `SUCCESS!`, with your current Beeple on the right.
-6. Press or Back returns to Outbox. Open the row: title `delivered`, `sent HH:MM  ack HH:MM`.
+6. Press or Back returns to Outbox. Open the row: the sent date and time under the title, and `delivered HH:MM` with the strength at the bottom.
 
 **No receipt**
 
@@ -58,7 +58,7 @@ Assume two units already paired (see [Pairing UX](#pairing-ux-vs-protocol)).
 
 **Read an incoming page**
 
-`screen_on_page` inserts the inbox row at index 0, vibes 250 ms, beeps 80 ms, flashes the full LCD ~400 ms, and opens **New beep**: slanted `NEW BEEP` bar, the sender and received time, the message wrapped on the left, and the sender's Beeple in the right half. A sender with no Beeple yet keeps the spider. The index arrives inside the sealed page and is saved on that contact. Pairing also carries it. Press opens the full **read** (from, time, body, RSSI), and press or Back leaves it. Back on New beep clears it without opening it. The message is in the Inbox either way.
+`screen_on_page` inserts the inbox row at index 0, vibes 250 ms, beeps 80 ms, flashes the full LCD ~400 ms, and opens **New beep**: slanted `NEW BEEP` bar, the sender and received time, the message wrapped on the left, and the sender's Beeple in the right half. A sender with no Beeple yet keeps the spider. The index arrives inside the sealed page and is saved on that contact. Pairing also carries it. Press opens the full **read** (from, date, time, body, RSSI), and press or Back leaves it. Back on New beep clears it without opening it. The message is in the Inbox either way.
 
 Messages queue. The oldest stays up, a later one only buzzes and flashes, and the bar counts them: `BEEP 1/3`. Clearing one shows the next. After the last, the pager returns to the screen, row, and half-written text it was on (`hold_place`, `leave_notice`). Two things do not resume: a fishing game ends, back at the games menu, and a grabbed time zone or backlight value is let go. The Music page goes quiet and then plays on. The queue is in RAM, so a restart drops it and the messages stay in the Inbox.
 
@@ -77,12 +77,12 @@ Encoder **turn** is ignored on alert, read, pair, sending, sent, failed, outread
 | `menu` | Left half: Inbox / Compose / Outbox / Peeple / Settings / Beeple. Clock and battery on the top row when Show Clock & Bat is on. Right half: the chosen Beeple. Voidfarer until another is picked | Open that item | — |
 | `peeple` | Same layout as the main menu. Left half: Locate / Add / Tracks. Right half: the chosen Beeple | Locate → contact list; Add → pair; Tracks → who can see you | Menu on Peeple |
 | `inbox` | Slanted INBOX bar on the left, clock on the top right. As many rows as fit: contact name, time, then the message on that same line. No picture. No back row | Open row → `read` | Menu (Inbox) |
-| `read` | From, time, wrapped body, RSSI | Inbox. Opened from `alert`: the next message, or where you were | Menu. Opened from `alert`: same as press |
+| `read` | Slanted `INBOX 1/2` header with the clock, then sender, date and time, a rule, up to four lines of the message, and the RSSI at the bottom right | Inbox. Opened from `alert`: the next message, or where you were | Menu. Opened from `alert`: same as press |
 | `compose` | Split screen. Slanted COMPOSE header. Left: contacts, six rows. Right: five canned lines, then **Custom**, not highlighted | Pick dest → `canned` | Menu |
 | `canned` | Same split. The chosen contact stays highlighted. Messages scroll in the rows above **Custom**, which stays on the bottom row | Custom → keyboard (`bodyedit`); line → send | Compose, same contact |
 | `bodyedit` | Textedit, ♥ save + OK | OK sends; ♥ hearts draft | Canned |
 | `outbox` | Same slanted header as Inbox, titled OUTBOX. As many rows as fit, in three columns: contact, status (`Send`, `Retry`, `Fail`, or the sent time), then the message. No back row | Failed → retry; else `outread` | Menu (Outbox) |
-| `outread` | Status, To, sent/ack times, body | Failed → retry; sending → cancel; else outbox | Outbox |
+| `outread` | Same layout as `read`, titled `OUTBOX 1/3`, with the contact and when it was sent. Bottom line: `delivered 14:03` and how strongly the other pager heard it; `Fail` and `press to retry`; or `try 2/9` and `press to cancel` | Failed → retry; sending → cancel; else outbox | Outbox |
 | `sending` | Slanted `SENDING` bar, contact name, `SEARCHING`. The right half is your current Beeple, with the bar drawn over it. No clock. About 10 seconds, then `failed` | ignored | Outbox (or `alert` if one is pending) |
 | `sent` | Same chrome. `BEEP` / `SUCCESS!` | Outbox (or alert if one is pending) | same |
 | `failed` | Same chrome. `CAN'T FIND` / `WILL TRY` / `AGAIN!` | Outbox (or `alert` if one is pending) | same |
@@ -141,14 +141,14 @@ Limits: name `PAGE_FROM_MAX` (**15**), body `PAGE_BODY_MAX` (**79**). Name keeps
 
 ## Inbox and outbox rows
 
-Times are **local device clock**, not on the air. `stamp_clock` reads `hal->clock` (hour 0–23, minute 0–59) and adds the saved TIME ZONE hours. `CLOCK_NONE` (**255**) means “no clock yet” (not ACKed, or no GPS time yet); UI prints `--:--`.
+Times are **local device clock**, not on the air. `stamp_clock` reads `hal->clock` (hour 0–23, minute 0–59) and adds the saved TIME ZONE hours. `CLOCK_NONE` (**255**) means “no clock yet” (not ACKed, or no GPS time yet); UI prints `--:--`. `stamp_date` keeps the local month and day. Month 0 means the clock had no date, or the row was saved before version 17, and the date is left off.
 
 | | Inbox | Outbox |
 |---|--------|--------|
 | Cap | `PAGE_KEEP_MAX` **256** | **256** |
 | Newest | insert at index 0 | insert at index 0 |
 | Overflow in RAM | drop oldest | drop oldest |
-| Row | from, body, rssi, `received_ms`, received HH:MM | dest id, to, body, status, sent HH:MM, ack HH:MM |
+| Row | from, body, rssi, `received_ms`, received date and HH:MM | dest id, to, body, status, sent date and HH:MM, ack HH:MM, ack rssi |
 | List | `14:32 Bob  On my way` | `* 14:32 Bob  On my way` |
 
 Outbox status is the middle column: `Send` on the first try, `Retry` after that, `Fail` when failed or stopped, and the sent time once it is delivered. Only **one** radio send at a time; a new one takes over. Retry is UI: failed row → `message_resend` (same `msg_id`, new nonces). Attempt counts shown on outread come from `message_outbox_attempts` / `message_outbox_budget` (9). Schedule details: [radio-protocol.md](radio-protocol.md).
@@ -171,15 +171,15 @@ Compose lists `contacts_list` (newest first). Re-pairing the same id **replaces*
 
 ## Store blob
 
-`firmware/src/store.c`. Magic `PB01`, **version 16**, cap **`NVM_BYTES` = 100 KB**.
+`firmware/src/store.c`. Magic `PB01`, **version 17**, cap **`NVM_BYTES` = 100 KB**.
 
 Persisted:
 
 - 8-byte `node_id` + display name (15)
 - Contacts: id, name, session key, `paired_ms` (up to 256)
 - **Canned favorites only** (up to 16). Stock `CANNED_DEFAULTS` are compiled in, not stored.
-- Inbox rows (including HH:MM)
-- Outbox rows (including status, sent/ack HH:MM, and the message id from version 16)
+- Inbox rows (including HH:MM, and the date from version 17)
+- Outbox rows (including status, sent/ack HH:MM, the message id from version 16, and the sent date and the strength the other pager heard from version 17)
 
 Not persisted: pair session, page-radio TX/retry RAM, seen/relay caches, current screen, textedit draft, vibe-test flag, beep-test flag.
 

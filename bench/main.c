@@ -286,26 +286,26 @@ static void remove_last(void) {
   relink();
 }
 
-static void local_hm(uint8_t *hh, uint8_t *mm) {
+static void local_now(struct tm *out) {
   time_t t = time(NULL);
-  struct tm tm_buf;
 #if defined(_WIN32)
-  localtime_s(&tm_buf, &t);
+  localtime_s(out, &t);
 #else
-  localtime_r(&t, &tm_buf);
+  localtime_r(&t, out);
 #endif
-  *hh = (uint8_t)tm_buf.tm_hour;
-  *mm = (uint8_t)tm_buf.tm_min;
 }
 
 static void tick_all(void) {
   uint32_t now = emu_now_ms();
-  uint8_t hh = 0, mm = 0;
-  local_hm(&hh, &mm);
+  struct tm local;
+  local_now(&local);
   for (int i = 0; i < g_n; i++) {
     g_radios[i].ram.now_ms = now;
-    g_radios[i].ram.hh = hh;
-    g_radios[i].ram.mm = mm;
+    g_radios[i].ram.hh = (uint8_t)local.tm_hour;
+    g_radios[i].ram.mm = (uint8_t)local.tm_min;
+    g_radios[i].ram.year = (uint16_t)(local.tm_year + 1900);
+    g_radios[i].ram.month = (uint8_t)(local.tm_mon + 1);
+    g_radios[i].ram.day = (uint8_t)local.tm_mday;
     beeper_tick(&g_radios[i].beeper, &g_radios[i].hal);
     nvm_save_file(&g_radios[i]);
   }

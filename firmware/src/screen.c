@@ -172,6 +172,60 @@ static void local_hm(const screen_t *screen, const hal_t *hal, uint8_t *hh, uint
   *mm = clk.mm;
 }
 
+static bool leap_year(int year) {
+  return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+}
+
+static int month_len(int year, int month) {
+  static const uint8_t len[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+  if (month == 2 && leap_year(year)) return 29;
+  return len[month - 1];
+}
+
+static void shift_date(int *year, int *month, int *day, int dir) {
+  if (dir > 0) {
+    if (*day >= month_len(*year, *month)) {
+      *day = 1;
+      if (*month == 12) {
+        *month = 1;
+        *year += 1;
+      } else {
+        *month += 1;
+      }
+    } else {
+      *day += 1;
+    }
+  } else if (dir < 0) {
+    if (*day <= 1) {
+      if (*month == 1) {
+        *month = 12;
+        *year -= 1;
+      } else {
+        *month -= 1;
+      }
+      *day = month_len(*year, *month);
+    } else {
+      *day -= 1;
+    }
+  }
+}
+
+/* Local month and day. Zero until the clock carries a date. */
+static void stamp_date(const screen_t *screen, const hal_t *hal, uint8_t *month, uint8_t *mday) {
+  wall_clock_t clk;
+  read_clock(hal, &clk);
+  *month = 0;
+  *mday = 0;
+  if (clk.hh > 23 || clk.year == 0 || clk.month < 1 || clk.month > 12 || clk.day < 1 || clk.day > 31) {
+    return;
+  }
+  int year = clk.year, m = clk.month, d = clk.day;
+  int hour = (int)clk.hh + (int)screen->tz_hours;
+  shift_date(&year, &m, &d, hour < 0 ? -1 : hour > 23 ? 1 : 0);
+  *month = (uint8_t)m;
+  *mday = (uint8_t)d;
+}
+
 static void stamp_clock(const screen_t *screen, const hal_t *hal, uint8_t *hh, uint8_t *mm) {
   local_hm(screen, hal, hh, mm);
 }
@@ -209,6 +263,8 @@ static void push_outbox(screen_t *screen, const uint8_t *dest_id, const char *to
   str_copy_max(row->body, sizeof row->body, body, PAGE_BODY_MAX);
   row->status = OUTBOX_SENDING;
   stamp_clock(screen, hal, &row->sent_hh, &row->sent_mm);
+  stamp_date(screen, hal, &row->sent_month, &row->sent_mday);
+  row->ack_rssi = RSSI_NONE;
   row->acked_hh = CLOCK_NONE;
   row->acked_mm = CLOCK_NONE;
   screen->outbox_n++;
@@ -221,6 +277,7 @@ static void finish_outbox(screen_t *screen, outbox_status_t next, const hal_t *h
       row->status = next;
       if (next == OUTBOX_SENT) {
         stamp_clock(screen, hal, &row->acked_hh, &row->acked_mm);
+        if (!message_ack_rssi(screen->radio, &row->ack_rssi)) row->ack_rssi = RSSI_NONE;
       }
       return;
     }
@@ -233,6 +290,7 @@ static void promote_outbox(screen_t *screen, int idx) {
       screen->outbox[idx].status = OUTBOX_SENDING;
       screen->outbox[idx].acked_hh = CLOCK_NONE;
       screen->outbox[idx].acked_mm = CLOCK_NONE;
+      screen->outbox[idx].ack_rssi = RSSI_NONE;
     }
     return;
   }
@@ -242,6 +300,7 @@ static void promote_outbox(screen_t *screen, int idx) {
   screen->outbox[0].status = OUTBOX_SENDING;
   screen->outbox[0].acked_hh = CLOCK_NONE;
   screen->outbox[0].acked_mm = CLOCK_NONE;
+  screen->outbox[0].ack_rssi = RSSI_NONE;
 }
 
 static void push_inbox(screen_t *screen, const page_t *p, const hal_t *hal) {
@@ -260,6 +319,7 @@ static void push_inbox(screen_t *screen, const page_t *p, const hal_t *hal) {
   row->received_ms = tmp.received_ms;
   row->beeple = tmp.beeple;
   stamp_clock(screen, hal, &row->received_hh, &row->received_mm);
+  stamp_date(screen, hal, &row->received_month, &row->received_mday);
   screen->inbox_n++;
 }
 
@@ -1645,44 +1705,56 @@ static void draw_outbox(screen_t *screen, const hal_t *hal, uint8_t *buf) {
   }
 }
 
+/* One open message: who and when, all of the text, then a line about the radio. */
+static void draw_message(screen_t *screen, const hal_t *hal, uint8_t *buf, const char *box, int total,
+                         const char *who, int month, int mday, int hh, int mm, const char *body,
+                         const char *left, const char *right) {
+  const int end = 124;
+  char title[24];
+  snprintf(title, sizeof title, "%s %d/%d", box, screen->reading + 1, total);
+  draw_slant_header(screen, buf, hal, title);
+  for (int x = 1; x <= 90; x++) display_set_pixel(buf, x, 13, true);
+
+  char hm[8], when[24], name[PAGE_FROM_MAX + 1];
+  format_hm(hm, sizeof hm, hh, mm);
+  if (month) snprintf(when, sizeof when, "%d/%d %s", month, mday, hm);
+  else str_copy_max(when, sizeof when, hm, sizeof hm);
+  int when_x = end - display_text_width_small(when);
+  display_clip_px(name, sizeof name, who, when_x - 6);
+  display_draw_text_small(buf, 2, 16, name);
+  display_draw_text_small(buf, when_x, 16, when);
+  for (int x = 1; x <= end; x++) display_set_pixel(buf, x, 24, true);
+
+  char lines[4][DISPLAY_WIDTH + 1];
+  int n = display_wrap(body, end - 2, lines, 4);
+  for (int i = 0; i < n; i++) display_draw_text_small(buf, 2, 26 + i * 8, lines[i]);
+
+  display_draw_text_small(buf, 2, 57, left);
+  display_draw_text_small(buf, end - display_text_width_small(right), 57, right);
+}
+
 static void draw_outread(screen_t *screen, const hal_t *hal, uint8_t *buf) {
-  (void)hal;
   if (screen->reading < 0 || screen->reading >= screen->outbox_n) {
     draw_outbox(screen, hal, buf);
     return;
   }
   const outbox_item_t *p = &screen->outbox[screen->reading];
-  char title[40];
+  char left[24], right[24] = "";
   if (p->status == OUTBOX_SENDING) {
-    snprintf(title, sizeof title, "try %d/%d  press to cancel", message_outbox_attempts(screen->radio),
+    snprintf(left, sizeof left, "try %d/%d", message_outbox_attempts(screen->radio),
              message_outbox_budget(screen->radio));
+    str_copy_max(right, sizeof right, "press to cancel", sizeof right - 1);
   } else if (p->status == OUTBOX_FAILED) {
-    str_copy_max(title, sizeof title, "X  press to retry", 24);
+    str_copy_max(left, sizeof left, "Fail", sizeof left - 1);
+    str_copy_max(right, sizeof right, "press to retry", sizeof right - 1);
   } else {
-    str_copy_max(title, sizeof title, "delivered", 16);
+    char hm[8];
+    format_hm(hm, sizeof hm, p->acked_hh, p->acked_mm);
+    snprintf(left, sizeof left, "delivered %s", hm);
+    if (p->ack_rssi != RSSI_NONE) snprintf(right, sizeof right, "%d dBm", (int)p->ack_rssi);
   }
-  char tclip[32];
-  display_clip_px(tclip, sizeof tclip, title, DISPLAY_WIDTH - 2);
-  display_draw_text(buf, 2, 2, tclip);
-  display_invert_rect(buf, 0, 0, DISPLAY_WIDTH, CHAR_H + 4);
-  char to[40];
-  snprintf(to, sizeof to, "To : %s", p->to);
-  display_clip_px(tclip, sizeof tclip, to, DISPLAY_WIDTH - 2);
-  display_draw_text(buf, 2, 14, tclip);
-  char sent[8], ack[8], times[48];
-  format_hm(sent, sizeof sent, p->sent_hh, p->sent_mm);
-  format_hm(ack, sizeof ack, p->acked_hh, p->acked_mm);
-  snprintf(times, sizeof times, "sent %s  ack %s", sent, ack);
-  display_clip_px(tclip, sizeof tclip, times, DISPLAY_WIDTH - 2);
-  display_draw_text(buf, 2, 24, tclip);
-  char lines[DISPLAY_WRAP_MAX][DISPLAY_WIDTH + 1];
-  int n = display_wrap(p->body, DISPLAY_WIDTH - 2, lines, DISPLAY_WRAP_MAX);
-  int y = 36;
-  int show = n < 3 ? n : 3;
-  for (int i = 0; i < show; i++) {
-    display_draw_text(buf, 2, y, lines[i]);
-    y += CHAR_H + 1;
-  }
+  draw_message(screen, hal, buf, "OUTBOX", screen->outbox_n, p->to, p->sent_month, p->sent_mday,
+               p->sent_hh, p->sent_mm, p->body, left, right);
 }
 
 static void draw_read(screen_t *screen, const hal_t *hal, uint8_t *buf) {
@@ -1691,22 +1763,10 @@ static void draw_read(screen_t *screen, const hal_t *hal, uint8_t *buf) {
     return;
   }
   const inbox_row_t *p = &screen->inbox[screen->reading];
-  header(buf, p->from, hal);
-  char hm[8];
-  format_hm(hm, sizeof hm, p->received_hh, p->received_mm);
-  display_draw_text(buf, 2, 14, hm);
-  char lines[DISPLAY_WRAP_MAX][DISPLAY_WIDTH + 1];
-  int n = display_wrap(p->body, DISPLAY_WIDTH - 2, lines, DISPLAY_WRAP_MAX);
-  int y = 24;
-  int show = n < 3 ? n : 3;
-  for (int i = 0; i < show; i++) {
-    display_draw_text(buf, 2, y, lines[i]);
-    y += CHAR_H + 1;
-  }
   char rssi[16];
   snprintf(rssi, sizeof rssi, "%d dBm", (int)p->rssi);
-  display_draw_text(buf, DISPLAY_WIDTH - display_text_width(rssi) - 1, 54, rssi);
-  display_hline(buf, 0, 62, DISPLAY_WIDTH);
+  draw_message(screen, hal, buf, "INBOX", screen->inbox_n, p->from, p->received_month, p->received_mday,
+               p->received_hh, p->received_mm, p->body, "", rssi);
 }
 
 static void draw_locate_list(screen_t *screen, const hal_t *hal, uint8_t *buf) {
@@ -2416,44 +2476,6 @@ static void steps_clear_today(screen_t *screen) {
   memset(screen->steps_today, 0, sizeof screen->steps_today);
   memset(screen->steps_today_saved, 0, sizeof screen->steps_today_saved);
   steps_publish_day(screen);
-}
-
-static bool leap_year(int year) {
-  return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
-}
-
-static int month_len(int year, int month) {
-  static const uint8_t len[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-  if (month == 2 && leap_year(year)) return 29;
-  return len[month - 1];
-}
-
-static void shift_date(int *year, int *month, int *day, int dir) {
-  if (dir > 0) {
-    if (*day >= month_len(*year, *month)) {
-      *day = 1;
-      if (*month == 12) {
-        *month = 1;
-        *year += 1;
-      } else {
-        *month += 1;
-      }
-    } else {
-      *day += 1;
-    }
-  } else if (dir < 0) {
-    if (*day <= 1) {
-      if (*month == 1) {
-        *month = 12;
-        *year -= 1;
-      } else {
-        *month -= 1;
-      }
-      *day = month_len(*year, *month);
-    } else {
-      *day -= 1;
-    }
-  }
 }
 
 static void steps_roll_day(screen_t *screen, const hal_t *hal) {
