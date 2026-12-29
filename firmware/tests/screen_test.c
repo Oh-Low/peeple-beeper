@@ -729,6 +729,88 @@ static void test_pond(void) {
   pass("pond");
 }
 
+static void farm_run(farming_t *farm, emu_hal_t *ram, const hal_t *hal, int ms) {
+  for (int t = 0; t < ms; t += 20) {
+    ram->now_ms += 20;
+    farming_poll(farm, hal);
+  }
+}
+
+/* An empty sky: nothing else comes in for a long while. */
+static void farm_open(farming_t *farm, const hal_t *hal) {
+  farming_start(farm, hal);
+  farm->gap = 100000 * FARM_PX;
+}
+
+static void test_farming(void) {
+  emu_hal_t ram;
+  hal_t hal;
+  farming_t farm;
+  beeper_t b;
+  page_t page;
+  int y;
+  emu_hal_init(&ram, &hal);
+  ram.now_ms = 10000;
+
+  farm_open(&farm, &hal);
+  y = farm.y;
+  farming_turn(&farm, 1);
+  farm_run(&farm, &ram, &hal, 200);
+  CHECK(farm.y > y, "clockwise flies lower");
+  farming_turn(&farm, -1);
+  farming_turn(&farm, -1);
+  farm_run(&farm, &ram, &hal, 200);
+  CHECK(farm.y < y, "the other way flies higher");
+  for (int i = 0; i < 50; i++) farming_turn(&farm, -1);
+  farm_run(&farm, &ram, &hal, 1000);
+  CHECK(farm.y == 0, "the top is the limit");
+  for (int i = 0; i < 50; i++) farming_turn(&farm, 1);
+  farm_run(&farm, &ram, &hal, 1000);
+  CHECK(farm.phase == FARM_FLY && farm.y > 30, "the plane does not fly into the ground");
+
+  /* A carrot top about to pass under the hook. Kind 1 is a carrot. */
+  farm.things[0] = (farm_thing_t){.kind = 1, .y = 56, .x = 24 * FARM_PX};
+  farm_run(&farm, &ram, &hal, 1000);
+  CHECK(farm.score == 0, "flying over a carrot is not enough");
+  farm.things[0] = (farm_thing_t){.kind = 1, .y = 56, .x = 24 * FARM_PX};
+  farming_press(&farm, &hal);
+  farm_run(&farm, &ram, &hal, 200);
+  CHECK(farm.score == 1 && farm.carrying, "the hook picks up a carrot");
+  farm_run(&farm, &ram, &hal, 1000);
+  CHECK(farm.hook == 0 && !farm.carrying && farm.score == 1, "the hook comes back up");
+
+  farm_open(&farm, &hal);
+  farm.y = farm.goal_y = 0;
+  farm.things[0] = (farm_thing_t){.kind = 1, .y = 56, .x = 24 * FARM_PX};
+  farming_press(&farm, &hal);
+  farm_run(&farm, &ram, &hal, 1000);
+  CHECK(farm.score == 0, "the hook does not reach the ground from the top");
+
+  /* Kind 2 is a building. */
+  farm_open(&farm, &hal);
+  farm.y = farm.goal_y = 36;
+  farm.score = 7;
+  farm.things[0] = (farm_thing_t){.kind = 2, .extra = 10, .y = 40, .x = 45 * FARM_PX};
+  farm_run(&farm, &ram, &hal, 3000);
+  CHECK(farm.phase == FARM_OVER && farm.score == 7, "a building ends the flight and keeps the score");
+  farm.since = ram.now_ms;
+  farming_press(&farm, &hal);
+  CHECK(farm.phase == FARM_OVER, "a late press does not skip the score");
+  ram.now_ms += FARM_OVER_MS;
+  farming_press(&farm, &hal);
+  CHECK(farm.phase == FARM_FLY && farm.score == 0, "a press flies again");
+
+  beeper_init(&b);
+  fill_page(&page);
+  b.screen.mode = SCREEN_BEEPLE;
+  farming_start(&b.screen.farm, &hal);
+  screen_on_page(&b.screen, &hal, &page);
+  screen_poll_farm(&b.screen, &hal);
+  CHECK(b.screen.farm.phase == FARM_OFF && ram.vibe_ms == 250 && b.screen.mode == SCREEN_ALERT,
+        "a page ends the flight and keeps its buzz");
+  pass("farming");
+}
+
 static void test_fishing(void) {
   beeper_t b;
   emu_hal_t ram;
@@ -749,7 +831,11 @@ static void test_fishing(void) {
   ram.now_ms = 10000;
   emu_hal_push_encoder(&ram, ENC_PRESS);
   screen_input(&b.screen, &hal);
-  CHECK(b.screen.fish.phase == 0, "farming does not start a game");
+  CHECK(b.screen.fish.phase == 0 && b.screen.farm.phase == FARM_FLY, "clicking Farming starts the plane");
+  emu_hal_push_back(&ram);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.farm.phase == FARM_OFF && b.screen.mode == SCREEN_BEEPLE && b.screen.beeple_focus == 1,
+        "back leaves Farming for the games menu");
 
   b.screen.beeple_game = 0;
   emu_hal_push_encoder(&ram, ENC_PRESS);
@@ -861,6 +947,8 @@ static void test_music(void) {
   emu_hal_push_encoder(&ram, ENC_PRESS);
   screen_input(&b.screen, &hal);
   CHECK(!b.screen.music.open, "farming does not open the sequencer");
+  emu_hal_push_back(&ram);
+  screen_input(&b.screen, &hal);
 
   b.screen.beeple_game = 2;
   screen_render(&b.screen, &hal);
@@ -1739,6 +1827,7 @@ int main(void) {
   test_beeple_windows();
   test_beeple_games();
   test_pond();
+  test_farming();
   test_fishing();
   test_music();
   test_send_takes_over();

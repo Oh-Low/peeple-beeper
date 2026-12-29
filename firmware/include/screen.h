@@ -3,6 +3,7 @@
 #include "canned.h"
 #include "contacts.h"
 #include "display.h"
+#include "farming.h"
 #include "fishing.h"
 #include "music.h"
 #include "hal.h"
@@ -195,6 +196,7 @@ typedef struct {
   int8_t beeple_span;
   int8_t beeple_game;
   fishing_t fish;
+  farming_t farm;
   music_t music;
   song_book_t songs;
 } screen_t;
@@ -207,6 +209,7 @@ void screen_poll_locate(screen_t *screen);
 void screen_poll_pose(screen_t *screen, const hal_t *hal);
 void screen_poll_steps(screen_t *screen, const hal_t *hal);
 void screen_poll_fish(screen_t *screen, const hal_t *hal);
+void screen_poll_farm(screen_t *screen, const hal_t *hal);
 void screen_poll_fish_end(screen_t *screen, const hal_t *hal);
 void screen_poll_music(screen_t *screen, const hal_t *hal);
 /* Returns true when a tracking prompt or warning just took the screen. */

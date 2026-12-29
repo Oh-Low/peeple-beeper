@@ -64,7 +64,11 @@ Assume two units already paired (see [Pairing UX](#pairing-ux-vs-protocol)).
 
 Each fish is one row in `KINDS` in `pond.c`: a movement function, a speed, a weight range, and its small and large art. A movement function sets the fish's velocity every 20 ms, and the pond moves it and keeps it inside. Art comes from `tools/png_to_art.py`, facing right. A row without art draws a stand-in shape. The kind is picked at random, with every row equally likely.
 
-Messages queue. The oldest stays up, a later one only buzzes and flashes, and the bar counts them: `BEEP 1/3`. Clearing one shows the next. After the last, the pager returns to the screen, row, and half-written text it was on (`hold_place`, `leave_notice`). Two things do not resume: a fishing game ends, back at the games menu, and a grabbed time zone or backlight value is let go. The Music page goes quiet and then plays on. The queue is in RAM, so a restart drops it and the messages stay in the Inbox.
+**Farming.** `farming.c`. The plane stays at the left and the ground scrolls under it. The knob flies it, clockwise for lower, three pixels a click. A press drops the hook, which comes back up by itself, and every carrot top it touches is a point. It only reaches the ground from the lower half of the screen. Touching anything else with the plane ends the flight and leaves the score up. The hook passes through things. A press flies again, and Back leaves. Scores are not saved.
+
+`spawn` sends one obstacle at a time with room to climb or dive between them, so there is always a way past. The plane, poles, tree, and building are cut from `farm_scene`, the picture on the Games page, so changing that picture changes the game. The carrot, balloon, bird, and hook are stand-ins drawn as rows of `#`.
+
+Messages queue. The oldest stays up, a later one only buzzes and flashes, and the bar counts them: `BEEP 1/3`. Clearing one shows the next. After the last, the pager returns to the screen, row, and half-written text it was on (`hold_place`, `leave_notice`). Two things do not resume: a fishing or farming game ends, back at the games menu, and a grabbed time zone or backlight value is let go. The Music page goes quiet and then plays on. The queue is in RAM, so a restart drops it and the messages stay in the Inbox.
 
 Inbox `(n)` on the menu is **kept row count**, not an unread flag — there is no read/unread bit.
 
