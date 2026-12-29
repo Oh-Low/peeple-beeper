@@ -60,6 +60,10 @@ Assume two units already paired (see [Pairing UX](#pairing-ux-vs-protocol)).
 
 `screen_on_page` inserts the inbox row at index 0, vibes 250 ms, beeps 80 ms, flashes the full LCD ~400 ms, and opens **New beep**: slanted `NEW BEEP` bar, the sender and received time, the message wrapped on the left, and the sender's Beeple in the right half. A sender with no Beeple yet keeps the spider. The index arrives inside the sealed page and is saved on that contact. Pairing also carries it. Press opens the full **read** (from, date, time, body, RSSI), and press or Back leaves it. Back on New beep clears it without opening it. The message is in the Inbox either way.
 
+**Fishing.** `fishing.c` waits for a bite, and a press during the bite hooks the fish. `pond.c` is the fight: tipping the pager moves the crosshair, the way it was held at the hook counts as level, and the bar takes about 5 seconds on the fish to fill and 10 off it to empty. An empty bar costs nothing. A full bar drops in the catch with its weight. A press fishes again, and Back leaves. The ripples are only for looks, and they keep clear of the fish. The backlight stays on through the fight. Catches are not saved.
+
+Each fish is one row in `KINDS` in `pond.c`: a movement function, a speed, a weight range, and its small and large art. A movement function sets the fish's velocity every 20 ms, and the pond moves it and keeps it inside. Art comes from `tools/png_to_art.py`, facing right. A row without art draws a stand-in shape. The kind is picked at random, with every row equally likely.
+
 Messages queue. The oldest stays up, a later one only buzzes and flashes, and the bar counts them: `BEEP 1/3`. Clearing one shows the next. After the last, the pager returns to the screen, row, and half-written text it was on (`hold_place`, `leave_notice`). Two things do not resume: a fishing game ends, back at the games menu, and a grabbed time zone or backlight value is let go. The Music page goes quiet and then plays on. The queue is in RAM, so a restart drops it and the messages stay in the Inbox.
 
 Inbox `(n)` on the menu is **kept row count**, not an unread flag — there is no read/unread bit.

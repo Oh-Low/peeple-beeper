@@ -638,6 +638,97 @@ static void test_beeple_games(void) {
   pass("beeple games");
 }
 
+static void pond_run(pond_t *pond, emu_hal_t *ram, const hal_t *hal, int ms) {
+  for (int t = 0; t < ms; t += 20) {
+    ram->now_ms += 20;
+    pond_poll(pond, hal);
+  }
+}
+
+static void test_pond(void) {
+  emu_hal_t ram;
+  hal_t hal;
+  pond_t pond;
+  beeper_t b;
+  int32_t x, y;
+  int middle = 0, ends = 0;
+  emu_hal_init(&ram, &hal);
+  ram.now_ms = 10000;
+
+  /* Held at a slant from the start: that is level. */
+  emu_hal_set_accel(&ram, 100, 400, 900);
+  pond_start(&pond, &hal);
+  x = pond.aim_x;
+  y = pond.aim_y;
+  pond_run(&pond, &ram, &hal, 1000);
+  CHECK(pond.aim_x == x && pond.aim_y == y, "the angle at the hook is level");
+  emu_hal_set_accel(&ram, -150, 400, 900);
+  pond_run(&pond, &ram, &hal, 500);
+  CHECK(pond.aim_x > x && pond.aim_y == y, "right edge down moves the crosshair right");
+  emu_hal_set_accel(&ram, 100, 400, 900);
+  pond_run(&pond, &ram, &hal, 500);
+  x = pond.aim_x;
+  emu_hal_set_accel(&ram, 100, 650, 900);
+  pond_run(&pond, &ram, &hal, 500);
+  CHECK(pond.aim_x == x && pond.aim_y > y, "bottom edge down moves it down");
+  emu_hal_set_accel(&ram, 1000, -1000, 0);
+  pond_run(&pond, &ram, &hal, 10000);
+  CHECK(pond.aim_x >= 0 && pond.aim_y >= 0, "the crosshair stays in the pond");
+
+  /* A sensor that only answers late still takes its first reading as level. */
+  pond_start(&pond, &hal);
+  emu_hal_set_accel(&ram, 300, 300, 900);
+  ram.vibe_until = ram.now_ms + 1000;
+  pond_run(&pond, &ram, &hal, 2000);
+  CHECK(pond.aim_x == 58 * POND_PX && pond.aim_y == 32 * POND_PX, "a late reading does not pull");
+
+  pond_start(&pond, &hal);
+  for (int i = 0; i < 3000; i++) {
+    pond_run(&pond, &ram, &hal, 20);
+    CHECK(pond.fish.x >= 0 && pond.fish.x < 117 * POND_PX && pond.fish.y >= 0 &&
+              pond.fish.y < DISPLAY_HEIGHT * POND_PX,
+          "the fish stays in the pond");
+  }
+
+  /* Sit on the fish, then off it. */
+  pond_start(&pond, &hal);
+  pond_run(&pond, &ram, &hal, 320);
+  for (int i = 0; i < 100; i++) {
+    pond.aim_x = pond.fish.x;
+    pond.aim_y = pond.fish.y;
+    pond_run(&pond, &ram, &hal, 20);
+  }
+  CHECK(pond.on_fish && pond.fill == 200, "the bar fills on the fish");
+  for (int i = 0; i < 50; i++) {
+    pond.aim_x = pond.fish.x < 58 * POND_PX ? 110 * POND_PX : 6 * POND_PX;
+    pond_run(&pond, &ram, &hal, 20);
+  }
+  CHECK(!pond.on_fish && pond.fill == 150, "the bar drains off the fish");
+
+  beeper_init(&b);
+  b.screen.mode = SCREEN_BEEPLE;
+  b.screen.fish.phase = FISH_POND;
+  pond_start(&b.screen.fish.pond, &hal);
+  for (int i = 0; i < 400 && b.screen.fish.phase == FISH_POND; i++) {
+    b.screen.fish.pond.aim_x = b.screen.fish.pond.fish.x;
+    b.screen.fish.pond.aim_y = b.screen.fish.pond.fish.y;
+    ram.now_ms += 20;
+    screen_poll_fish(&b.screen, &hal);
+  }
+  CHECK(b.screen.fish.phase == FISH_CAUGHT, "a full bar lands the fish");
+  CHECK(b.screen.fish.weight >= 50 && b.screen.fish.weight <= 200, "it has a weight");
+
+  for (int i = 0; i < 10000; i++) {
+    int w = pond_weigh(&pond, &hal);
+    CHECK(w >= 50 && w <= 200, "the weight is from 5 to 20");
+    if (w >= 100 && w <= 150) middle++;
+    if (w < 70 || w > 180) ends++;
+  }
+  snprintf(g_px, sizeof g_px, "weights: %d middle, %d ends", middle, ends);
+  CHECK(middle > 6500 && ends < 500 && ends > 0, g_px);
+  pass("pond");
+}
+
 static void test_fishing(void) {
   beeper_t b;
   emu_hal_t ram;
@@ -645,7 +736,7 @@ static void test_fishing(void) {
   uint8_t calm_buf[DISPLAY_BUF_LEN];
   uint8_t bite_buf[DISPLAY_BUF_LEN];
   uint32_t wait;
-  int bar, letters, y, x;
+  int y, x;
   bool differ;
   page_t page;
   beeper_init(&b);
@@ -695,16 +786,16 @@ static void test_fishing(void) {
 
   emu_hal_push_encoder(&ram, ENC_PRESS);
   screen_input(&b.screen, &hal);
-  CHECK(b.screen.fish.phase == 3 && ram.vibe_ms == 0, "a click during the bite catches");
-  screen_render(&b.screen, &hal);
-  bar = 0;
-  letters = 0;
-  for (x = 0; x < DISPLAY_WIDTH; x++) {
-    if (pixel(ram.display, x, 26)) bar++;
-    if (pixel(ram.display, x, 28)) letters++;
-  }
-  snprintf(g_px, sizeof g_px, "caught bar %d letters %d", bar, letters);
-  CHECK(bar > 96 && letters < bar, g_px);
+  CHECK(b.screen.fish.phase == FISH_POND && ram.vibe_ms == 0, "a click during the bite hooks it");
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.fish.phase == FISH_POND, "a click does nothing in the fight");
+  b.screen.fish.phase = FISH_CAUGHT;
+  b.screen.fish.since = ram.now_ms;
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.fish.phase == FISH_CAUGHT, "a click does not skip the fish dropping in");
+  ram.now_ms += POND_DROP_MS;
 
   emu_hal_push_encoder(&ram, ENC_PRESS);
   screen_input(&b.screen, &hal);
@@ -735,7 +826,7 @@ static void test_fishing(void) {
   emu_hal_push_encoder(&ram, ENC_PRESS);
   ram.now_ms = b.screen.fish.since + 400;
   beeper_tick(&b, &hal);
-  CHECK(b.screen.fish.phase == 3, "a click during the bite still catches when the tick is late");
+  CHECK(b.screen.fish.phase == FISH_POND, "a click during the bite still hooks when the tick is late");
 
   fill_page(&page);
   b.screen.mode = SCREEN_BEEPLE;
@@ -1647,6 +1738,7 @@ int main(void) {
   test_stay_press();
   test_beeple_windows();
   test_beeple_games();
+  test_pond();
   test_fishing();
   test_music();
   test_send_takes_over();

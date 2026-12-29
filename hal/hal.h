@@ -81,7 +81,9 @@ typedef struct {
   int heading_deg;
 } heading_sample_t;
 
-/* Accelerometer in milli-g. 1000 on one axis is 1 g. motor is set while a vibe
+/* Accelerometer in milli-g. 1000 on one axis is 1 g. x points at the right edge of the
+   screen, y at the top edge, and z out of it, so lying flat reads z 1000, the right edge
+   tipped down reads x negative, and the bottom edge tipped down reads y positive. Fishing steers by these signs. motor is set while a vibe
    is running, so a step counter can ignore the motor. */
 typedef struct {
   int16_t x;
@@ -138,3 +140,10 @@ typedef struct hal {
   bool (*accel)(void *ctx, accel_sample_t *out);
   void (*backlight)(void *ctx, bool on);
 } hal_t;
+
+/* 0 up to but not including n. */
+static inline unsigned hal_roll(const hal_t *hal, unsigned n) {
+  uint8_t b[2];
+  hal->random_fill(hal->ctx, b, 2);
+  return ((unsigned)b[0] | ((unsigned)b[1] << 8)) % n;
+}

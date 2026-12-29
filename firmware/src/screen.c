@@ -2586,6 +2586,8 @@ void screen_poll_fish(screen_t *screen, const hal_t *hal) {
     return;
   }
   fishing_poll(&screen->fish, hal);
+  /* Tipping is not a touch, so hold the light on through the fight. */
+  if (screen->fish.phase == FISH_POND) screen->light_since = hal->now_ms(hal->ctx);
 }
 
 void screen_poll_fish_end(screen_t *screen, const hal_t *hal) {
