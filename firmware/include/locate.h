@@ -119,6 +119,15 @@ bool locate_allow(locate_radio_t *loc, const hal_t *hal, identity_store_t *ident
                   contact_book_t *contacts);
 bool locate_deny(locate_radio_t *loc, const hal_t *hal, identity_store_t *identity,
                  contact_book_t *contacts);
+typedef struct {
+  uint8_t id[NODE_ID_LEN];
+  uint32_t until;
+} locate_grant_t;
+
+/* Contacts that Allow still answers. Returns how many. */
+int locate_grants(const locate_radio_t *loc, locate_grant_t out[TRACK_GRANT_MAX]);
+/* End one early. The next request from that contact asks again. */
+void locate_revoke(locate_radio_t *loc, const uint8_t *id);
 bool locate_tracked(const locate_radio_t *loc);
 bool locate_tracked_id(const locate_radio_t *loc, uint8_t id[NODE_ID_LEN]);
 void locate_clear_tracked(locate_radio_t *loc);

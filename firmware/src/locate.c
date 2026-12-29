@@ -159,6 +159,31 @@ static void grant_remember(locate_radio_t *loc, const uint8_t *id, uint32_t now)
   loc->grant[slot].until = now + TRACK_ALLOW_MS;
 }
 
+/* Clear a grant when it ends. Left on, it would look live again once the clock is half way round. */
+static void grants_expire(locate_radio_t *loc, uint32_t now) {
+  for (int i = 0; i < TRACK_GRANT_MAX; i++) {
+    if (loc->grant[i].on && time_reached(now, loc->grant[i].until)) loc->grant[i].on = false;
+  }
+}
+
+int locate_grants(const locate_radio_t *loc, locate_grant_t out[TRACK_GRANT_MAX]) {
+  int n = 0;
+  if (!loc) return 0;
+  for (int i = 0; i < TRACK_GRANT_MAX; i++) {
+    if (!loc->grant[i].on) continue;
+    memcpy(out[n].id, loc->grant[i].id, NODE_ID_LEN);
+    out[n].until = loc->grant[i].until;
+    n++;
+  }
+  return n;
+}
+
+void locate_revoke(locate_radio_t *loc, const uint8_t *id) {
+  if (!loc || !id) return;
+  int i = grant_slot(loc, id);
+  if (i >= 0) loc->grant[i].on = false;
+}
+
 static int ask_slot(const locate_radio_t *loc, const uint8_t *id) {
   for (int i = 0; i < loc->ask_n; i++) {
     if (node_id_equal(loc->ask[i].id, id)) return i;
@@ -482,6 +507,7 @@ static void flush_track(locate_radio_t *loc, identity_store_t *identity, contact
 void locate_tick(locate_radio_t *loc, identity_store_t *identity, contact_book_t *contacts,
                  const hal_t *hal) {
   if (!loc || !hal) return;
+  grants_expire(loc, hal->now_ms(hal->ctx));
   outbox_tick(loc, identity, contacts, hal);
   relay_tick(&loc->relay, hal);
   flush_track(loc, identity, contacts, hal);

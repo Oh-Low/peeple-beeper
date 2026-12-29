@@ -45,6 +45,7 @@ typedef enum {
   SCREEN_TRACKED,
   SCREEN_SONGNAME,
   SCREEN_SONGLOAD,
+  SCREEN_TRACKS,
 } screen_mode_t;
 
 typedef enum {

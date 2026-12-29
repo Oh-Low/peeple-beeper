@@ -18,9 +18,10 @@
 #define MENU_BEEPLE 4
 #define MENU_SETTINGS 5
 
-#define PEEP_N 2
+#define PEEP_N 3
 #define PEEP_LOCATE 0
 #define PEEP_CONTACT 1
+#define PEEP_TRACKS 2
 
 #define STEP_POLL_MS 40
 #define STEP_QUIET_MS 30000u
@@ -437,6 +438,11 @@ static bool beeple_sliding(const screen_t *screen, const hal_t *hal) {
   return elapsed_u32(hal->now_ms(hal->ctx), screen->beeple_slide_start) < SCREEN_SLIDE_MS;
 }
 
+/* Who can see this unit without asking. None are listed while tracking is open to everyone. */
+static int tracks_list(screen_t *screen, locate_grant_t out[TRACK_GRANT_MAX]) {
+  return locate_is_open(screen->locate) ? 0 : locate_grants(screen->locate, out);
+}
+
 static void beeple_turn(screen_t *screen, const hal_t *hal, int dir) {
   if (fishing_playing(&screen->fish)) return;
   if (music_open(&screen->music)) {
@@ -529,6 +535,10 @@ static void on_turn(screen_t *screen, int dir) {
   else if (screen->mode == SCREEN_SETTINGS) clamp_sel(screen, SET_N);
   else if (screen->mode == SCREEN_LOCATE) clamp_sel(screen, screen->contacts->n + 1);
   else if (screen->mode == SCREEN_TRACKASK) clamp_sel(screen, 2);
+  else if (screen->mode == SCREEN_TRACKS) {
+    locate_grant_t grants[TRACK_GRANT_MAX];
+    clamp_sel(screen, tracks_list(screen, grants));
+  }
   else if (screen->mode == SCREEN_SONGLOAD) {
     if (screen->songs.n <= 0) screen->sel = 0;
     else clamp_sel(screen, screen->songs.n);
@@ -675,6 +685,11 @@ static void on_back(screen_t *screen, const hal_t *hal) {
     screen->sel = PEEP_LOCATE;
     return;
   }
+  if (screen->mode == SCREEN_TRACKS) {
+    screen->mode = SCREEN_PEEPLE;
+    screen->sel = PEEP_TRACKS;
+    return;
+  }
   if (screen->mode == SCREEN_COMPOSE) {
     screen->mode = SCREEN_MENU;
     screen->sel = MENU_COMPOSE;
@@ -688,19 +703,41 @@ static void on_back(screen_t *screen, const hal_t *hal) {
   }
 }
 
+/* A press while tracking asks for the position again. Only Back leaves. */
+static void ask_again(screen_t *screen, const hal_t *hal) {
+  locate_radio_t *loc = screen->locate;
+  if (locate_busy(loc)) return;
+  if (locate_status(loc) == LOCATE_FOUND) {
+    if (locate_refresh(loc, hal, screen->contacts)) screen->loc_need_refresh = false;
+    return;
+  }
+  /* Nothing to show yet, so start over. A busy radio never took the contact, so use the row. */
+  uint8_t id[NODE_ID_LEN];
+  memcpy(id, loc->dest_id, NODE_ID_LEN);
+  if (screen->loc_busy) {
+    int idx = screen->sel - 1;
+    if (idx < 0 || idx >= screen->contacts->n) return;
+    memcpy(id, screen->contacts->rows[idx].node_id, NODE_ID_LEN);
+  }
+  if (!locate_tx(loc, hal, id, screen->contacts)) return;
+  screen->loc_busy = false;
+  screen->mode = SCREEN_LOCATING;
+}
+
 static int on_press(screen_t *screen, const hal_t *hal) {
   if (screen->mode == SCREEN_PAIR || screen->mode == SCREEN_SENDING ||
       screen->mode == SCREEN_LOCATING) {
     return NAV_STAY;
   }
   if (screen->mode == SCREEN_LOCREAD) {
-    if (locate_busy(screen->locate)) locate_abort(screen->locate);
-    screen->loc_busy = false;
-    screen->loc_need_refresh = false;
-    screen->loc_capture_wait = false;
-    screen->mode = SCREEN_LOCATE;
-    screen->sel = screen->contacts->n ? 1 : 0;
-    return NAV_POP;
+    ask_again(screen, hal);
+    return NAV_STAY;
+  }
+  if (screen->mode == SCREEN_TRACKS) {
+    locate_grant_t grants[TRACK_GRANT_MAX];
+    int n = tracks_list(screen, grants);
+    if (screen->sel >= 0 && screen->sel < n) locate_revoke(screen->locate, grants[screen->sel].id);
+    return NAV_STAY;
   }
 
   if (screen->mode == SCREEN_SENT || screen->mode == SCREEN_FAILED) {
@@ -795,6 +832,9 @@ static int on_press(screen_t *screen, const hal_t *hal) {
         screen->mode = SCREEN_PAIR;
         screen->sel = 0;
       }
+    } else if (screen->sel == PEEP_TRACKS) {
+      screen->mode = SCREEN_TRACKS;
+      screen->sel = 0;
     }
     return screen->mode == SCREEN_PEEPLE ? NAV_STAY : NAV_PUSH;
   }
@@ -1156,6 +1196,11 @@ static void draw_peeple(screen_t *screen, const hal_t *hal, uint8_t *buf) {
   char labels[PEEP_N][24];
   str_copy_max(labels[0], sizeof labels[0], "Locate", 16);
   str_copy_max(labels[1], sizeof labels[1], "Add", 16);
+  locate_grant_t grants[TRACK_GRANT_MAX];
+  int n = tracks_list(screen, grants);
+  if (locate_is_open(screen->locate)) str_copy_max(labels[2], sizeof labels[2], "Tracks (all)", 16);
+  else if (n) snprintf(labels[2], sizeof labels[2], "Tracks (%d)", n);
+  else str_copy_max(labels[2], sizeof labels[2], "Tracks", 16);
   draw_side_menu(screen, hal, buf, labels, PEEP_N);
 }
 
@@ -1731,7 +1776,7 @@ static void draw_track_denied(uint8_t *buf) {
   draw_track_line(buf, 6, 39, "devastating.", 58);
 }
 
-static void draw_track_arrow(uint8_t *buf, const char *dist, int octant, int heading_deg) {
+static void draw_track_arrow(uint8_t *buf, const char *dist, int octant, int heading_deg, bool asking) {
   static const char *facing[8] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
   static const struct {
     const uint8_t *bits;
@@ -1765,7 +1810,8 @@ static void draw_track_arrow(uint8_t *buf, const char *dist, int octant, int hea
   draw_track_line(buf, 16, 20, shown, 48);
   blit_flip(buf, arrows[i].bits, (size_t)arrows[i].len, arrows[i].w, arrows[i].h, arrows[i].x, arrows[i].y,
             arrows[i].flip_x, arrows[i].flip_y);
-  snprintf(line, sizeof line, "You're looking: %s", facing[heading_device_octant(heading_deg) & 7]);
+  if (asking) str_copy_max(line, sizeof line, "asking again", sizeof line - 1);
+  else snprintf(line, sizeof line, "You're looking: %s", facing[heading_device_octant(heading_deg) & 7]);
   draw_track_line(buf, 2, 57, line, 124);
 }
 
@@ -1804,6 +1850,7 @@ static void draw_locread(screen_t *screen, const hal_t *hal, uint8_t *buf) {
     draw_track_denied(buf);
     return;
   }
+  bool asking = locate_busy(screen->locate);
   if (view.arrow && hal->heading) {
     heading_sample_t sample;
     heading_view_t pose;
@@ -1811,7 +1858,7 @@ static void draw_locread(screen_t *screen, const hal_t *hal, uint8_t *buf) {
       heading_view(&sample, view.north_ft, view.east_ft, hal->now_ms(hal->ctx), &screen->loc_holding,
                    &screen->loc_hold_since, &pose);
       if (pose.arrow && !pose.hold_flat && !pose.hold_still && !pose.dont_move) {
-        draw_track_arrow(buf, view.dist, pose.octant, sample.heading_deg);
+        draw_track_arrow(buf, view.dist, pose.octant, sample.heading_deg, asking);
         return;
       }
       header(buf, title, hal);
@@ -1834,7 +1881,9 @@ static void draw_locread(screen_t *screen, const hal_t *hal, uint8_t *buf) {
     if (x < 0) x = 0;
     display_draw_text(buf, x, 44, view.dist);
   }
-  if (view.when[0]) {
+  if (asking) {
+    draw_center(buf, 54, "asking again");
+  } else if (view.when[0]) {
     char line[24];
     char when[8];
     str_copy_max(when, sizeof when, view.when, 5);
@@ -1980,6 +2029,47 @@ static void name_for(screen_t *screen, const uint8_t *id, char *out, size_t n) {
   const contact_t *c = id ? contacts_find_by_id(screen->contacts, id) : NULL;
   if (c && c->name[0]) str_copy_max(out, n, c->name, PAGE_FROM_MAX);
   else str_copy_max(out, n, "contact", 16);
+}
+
+static void draw_tracks(screen_t *screen, const hal_t *hal, uint8_t *buf) {
+  const int y0 = 16;
+  const int pitch = 8;
+  const int vis = 5;
+  const int right = 124;
+  locate_grant_t grants[TRACK_GRANT_MAX];
+  int n = tracks_list(screen, grants);
+  draw_slant_header(screen, buf, hal, "TRACKS");
+  for (int x = 1; x <= 90; x++) display_set_pixel(buf, x, 13, true);
+  if (locate_is_open(screen->locate)) {
+    display_draw_text_small(buf, 2, y0, "Tracking is open.");
+    display_draw_text_small(buf, 2, y0 + pitch, "All your contacts");
+    display_draw_text_small(buf, 2, y0 + 2 * pitch, "can see you.");
+    return;
+  }
+  if (n <= 0) {
+    display_draw_text_small(buf, 2, y0, "Nobody can see you");
+    display_draw_text_small(buf, 2, y0 + pitch, "without asking.");
+    return;
+  }
+  /* One can end while the list is open. */
+  if (screen->sel >= n) screen->sel = n - 1;
+  uint32_t now = hal->now_ms(hal->ctx);
+  int start = screen->sel >= vis ? screen->sel - vis + 1 : 0;
+  for (int i = 0; i < vis && start + i < n; i++) {
+    int idx = start + i;
+    int y = y0 + i * pitch;
+    char name[PAGE_FROM_MAX + 1];
+    char clip[PAGE_FROM_MAX + 1];
+    char left[16];
+    snprintf(left, sizeof left, "%u min", (unsigned)((elapsed_u32(grants[idx].until, now) + 59999u) / 60000u));
+    int left_x = right - display_text_width_small(left);
+    name_for(screen, grants[idx].id, name, sizeof name);
+    display_clip_px(clip, sizeof clip, name, left_x - 6);
+    display_draw_text_small(buf, 2, y, clip);
+    display_draw_text_small(buf, left_x, y, left);
+    if (idx == screen->sel) display_invert_rect(buf, 0, y - 1, DISPLAY_WIDTH, pitch);
+  }
+  display_draw_text_small(buf, 2, 57, "press to stop");
 }
 
 static const char *SET_LABEL[SET_N] = {
@@ -2220,6 +2310,7 @@ void screen_render(screen_t *screen, const hal_t *hal) {
   else if (screen->mode == SCREEN_COMPOSE) draw_compose(screen, hal, buf);
   else if (screen->mode == SCREEN_LOCATE) draw_locate_list(screen, hal, buf);
   else if (screen->mode == SCREEN_LOCATING) draw_locating(screen, hal, buf);
+  else if (screen->mode == SCREEN_TRACKS) draw_tracks(screen, hal, buf);
   else if (screen->mode == SCREEN_LOCREAD) draw_locread(screen, hal, buf);
   else if (screen->mode == SCREEN_CANNED) draw_canned(screen, hal, buf);
   else if (screen->mode == SCREEN_SENDING || screen->mode == SCREEN_SENT ||
