@@ -117,6 +117,7 @@ static void test_roundtrip(void) {
   o1->sent_mm = 5;
   o1->acked_hh = 255;
   o1->acked_mm = 255;
+  memset(o1->msg_id, 7, sizeof o1->msg_id);
 
   a.locate.saved_fix = true;
   a.locate.saved_lat = 248;
@@ -173,6 +174,8 @@ static void test_roundtrip(void) {
   CHECK_EQ(b.screen.outbox[0].acked_mm, 2, "ack minute");
   CHECK_EQ(b.screen.outbox[1].status, OUTBOX_FAILED, "sending becomes failed");
   CHECK_EQ(b.screen.outbox[1].acked_hh, 255, "no ack clock");
+  CHECK_EQ(b.screen.outbox[1].msg_id[0], 7, "message id kept");
+  CHECK_EQ(b.screen.outbox[1].msg_id[7], 7, "whole message id kept");
   CHECK(b.locate.saved_fix, "saved fix");
   CHECK_EQ(b.locate.saved_lat, 248, "saved lat");
   CHECK_EQ(b.locate.saved_lon, -246, "saved lon");
@@ -197,6 +200,18 @@ static void test_roundtrip(void) {
   CHECK_EQ(b.screen.steps_day_year, 2026, "the date year is saved");
   CHECK_EQ(b.screen.steps_day_month, 11, "the date month is saved");
   CHECK_EQ(b.screen.steps_day_mday, 26, "the date day is saved");
+
+  /* A cut-off save must leave the outbox alone, not half load it. */
+  static uint8_t blob[NVM_BYTES];
+  size_t len = store_encode(&b, blob, sizeof blob);
+  CHECK(len > 0, "encodes again");
+  b.screen.outbox_n = 1;
+  str_copy_max(b.screen.outbox[0].body, sizeof b.screen.outbox[0].body, "keep", PAGE_BODY_MAX);
+  for (size_t cut = 0; cut < len; cut++) CHECK(!store_apply(&b, blob, cut), "a cut-off save is refused");
+  CHECK_EQ(b.screen.outbox_n, 1, "outbox count untouched");
+  CHECK(strcmp(b.screen.outbox[0].body, "keep") == 0, "outbox row untouched");
+  CHECK(store_apply(&b, blob, len), "the whole save loads");
+  CHECK_EQ(b.screen.outbox_n, 2, "both rows back");
   pass("store roundtrip: node_id, name, contacts, canned, inbox, outbox");
 }
 

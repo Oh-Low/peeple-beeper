@@ -57,6 +57,13 @@ bool message_first_wait_done(const message_session_t *session, uint32_t now);
 
 bool message_tx(message_session_t *session, const hal_t *hal, const uint8_t *dest_id,
                 const char *body, contact_book_t *contacts, uint8_t beeple);
+/* Send a message again under the id it had, so a contact that already has it
+   only answers. An all-zero id draws a new one. */
+bool message_resend(message_session_t *session, const hal_t *hal, const uint8_t *dest_id,
+                    const char *body, contact_book_t *contacts, uint8_t beeple,
+                    const uint8_t *msg_id);
+/* Stop the send in progress. A receipt that arrives later is ignored. */
+void message_cancel(message_session_t *session);
 void message_on_raw(message_session_t *session, identity_store_t *identity,
                     contact_book_t *contacts, const hal_t *hal, const raw_frame_t *raw,
                     message_on_page_fn on_page, void *user);

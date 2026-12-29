@@ -295,18 +295,30 @@ static void cancel_name_edit(screen_t *screen) {
   screen->sel = 1;
 }
 
+/* The row keeps its message and can be sent again. */
+static void stop_sending(screen_t *screen, const hal_t *hal) {
+  if (!message_busy(screen->radio)) return;
+  message_cancel(screen->radio);
+  finish_outbox(screen, OUTBOX_FAILED, hal);
+}
+
+/* One send at a time. A new one takes over from the one in progress. */
 static void send_page(screen_t *screen, const hal_t *hal, const uint8_t *dest, const char *body,
                       int reuse_idx) {
   if (!body || !body[0]) return;
-  if (message_busy(screen->radio)) return;
-  if (!message_tx(screen->radio, hal, dest, body, screen->contacts, (uint8_t)screen->beeple)) {
+  const contact_t *contact = contacts_find_by_id(screen->contacts, dest);
+  if (!contact) return;
+  stop_sending(screen, hal);
+  const uint8_t *msg_id = reuse_idx >= 0 ? screen->outbox[reuse_idx].msg_id : NULL;
+  if (!message_resend(screen->radio, hal, dest, body, screen->contacts, (uint8_t)screen->beeple,
+                      msg_id)) {
     return;
   }
-  const contact_t *contact = contacts_find_by_id(screen->contacts, dest);
-  str_copy_max(screen->sent_to, sizeof screen->sent_to, contact ? contact->name : "", PAGE_FROM_MAX);
+  str_copy_max(screen->sent_to, sizeof screen->sent_to, contact->name, PAGE_FROM_MAX);
   str_copy_max(screen->sent_body, sizeof screen->sent_body, body, PAGE_BODY_MAX);
   if (reuse_idx >= 0) promote_outbox(screen, reuse_idx);
   else push_outbox(screen, dest, screen->sent_to, screen->sent_body, hal);
+  memcpy(screen->outbox[0].msg_id, screen->radio->outbox.msg_id, PAGE_MSG_ID_LEN);
   screen->mode = SCREEN_SENDING;
   screen->sel = 0;
   screen->ack_rssi_known = false;
@@ -855,6 +867,11 @@ static int on_press(screen_t *screen, const hal_t *hal) {
     if (screen->reading >= 0 && screen->reading < screen->outbox_n &&
         screen->outbox[screen->reading].status == OUTBOX_FAILED) {
       retry_outbox(screen, hal, screen->reading);
+      return NAV_STAY;
+    }
+    if (screen->reading >= 0 && screen->reading < screen->outbox_n &&
+        screen->outbox[screen->reading].status == OUTBOX_SENDING) {
+      stop_sending(screen, hal);
       return NAV_STAY;
     }
     screen->mode = SCREEN_OUTBOX;
@@ -1520,7 +1537,10 @@ static void draw_outbox(screen_t *screen, const hal_t *hal, uint8_t *buf) {
     const outbox_item_t *item = &screen->outbox[idx];
     char status[8];
     if (item->status == OUTBOX_FAILED) str_copy_max(status, sizeof status, "Fail", 8);
-    else if (item->status == OUTBOX_SENDING) str_copy_max(status, sizeof status, "Retry", 8);
+    else if (item->status == OUTBOX_SENDING) {
+      bool again = message_first_wait_done(screen->radio, hal->now_ms(hal->ctx));
+      str_copy_max(status, sizeof status, again ? "Retry" : "Send", 8);
+    }
     else format_hm(status, sizeof status, item->sent_hh, item->sent_mm);
     char name[PAGE_FROM_MAX + 1];
     display_clip_px(name, sizeof name, item->to, status_x - 2 - name_x);
@@ -1542,7 +1562,7 @@ static void draw_outread(screen_t *screen, const hal_t *hal, uint8_t *buf) {
   const outbox_item_t *p = &screen->outbox[screen->reading];
   char title[40];
   if (p->status == OUTBOX_SENDING) {
-    snprintf(title, sizeof title, "retry %d/%d", message_outbox_attempts(screen->radio),
+    snprintf(title, sizeof title, "try %d/%d  press to cancel", message_outbox_attempts(screen->radio),
              message_outbox_budget(screen->radio));
   } else if (p->status == OUTBOX_FAILED) {
     str_copy_max(title, sizeof title, "X  press to retry", 24);
