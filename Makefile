@@ -51,7 +51,7 @@ FEATHER_CFLAGS := $(BRINGUP_CPU) -std=c11 -Wall -Wextra -Werror -Wno-sign-compar
   -Ifirmware/include -Ihal -Ihal/feather
 FEATHER_OBJ := hal/feather/main.c hal/feather/feather_board.c hal/feather/sx1262_setup.c $(HAL_FEATHER_SRC) $(FW_CORE)
 
-.PHONY: all test bench run check-feather arm-required bringup flash-bringup feather flash-feather clean
+.PHONY: all test bench run check-feather arm-required bringup flash-bringup bringup-rp2350 flash-bringup-rp2350 rp2350 flash-rp2350 feather flash-feather clean
 
 arm-required:
 	@if [ -z "$(ARM_GCC)" ]; then \
@@ -154,6 +154,56 @@ $(BUILD)/bringup.uf2: hal/feather/start.S bringup/bringup.c hal/feather/sx1262_s
 	python3 tools/uf2.py $(BUILD)/bringup.bin $(BUILD)/bringup.uf2 0x26000
 
 bringup: $(BUILD)/bringup.uf2
+
+RP2350_CPU := -mcpu=cortex-m33 -mthumb -mfloat-abi=soft
+
+$(BUILD)/bringup-rp2350.uf2: bringup/rp2350/start.S bringup/rp2350/rp2350_bringup.c bringup/rp2350/rp2350_bringup.ld tools/uf2.py | $(BUILD) arm-required
+	mkdir -p $(BUILD)/bringup-rp2350
+	$(ARM_GCC) $(RP2350_CPU) $(BRINGUP_WARN) -c bringup/rp2350/start.S -o $(BUILD)/bringup-rp2350/start.o
+	$(ARM_GCC) $(RP2350_CPU) $(BRINGUP_WARN) -c bringup/rp2350/rp2350_bringup.c -o $(BUILD)/bringup-rp2350/rp2350_bringup.o
+	$(ARM_GCC) $(RP2350_CPU) -ffreestanding -nostdlib -nostartfiles \
+	  -Wl,-T,bringup/rp2350/rp2350_bringup.ld -Wl,-Map,$(BUILD)/bringup-rp2350.map -Wl,--gc-sections \
+	  -o $(BUILD)/bringup-rp2350.elf $(BUILD)/bringup-rp2350/start.o $(BUILD)/bringup-rp2350/rp2350_bringup.o
+	$(ARM_OBJCOPY) -O binary $(BUILD)/bringup-rp2350.elf $(BUILD)/bringup-rp2350.bin
+	python3 tools/uf2.py $(BUILD)/bringup-rp2350.bin $(BUILD)/bringup-rp2350.uf2 0x10000000 rp2350
+
+bringup-rp2350: $(BUILD)/bringup-rp2350.uf2
+
+flash-bringup-rp2350: $(BUILD)/bringup-rp2350.uf2
+	@if [ ! -d /Volumes/RP2350 ]; then \
+	  echo "RP2350 drive is not mounted."; \
+	  echo "Hold BOOTSEL (SW3) while plugging USB, or hold BOOTSEL and tap RESET (SW4)."; \
+	  exit 1; \
+	fi
+	cp -X $(BUILD)/bringup-rp2350.uf2 /Volumes/RP2350/bringup-rp2350.uf2
+
+RP2350_CFLAGS := $(RP2350_CPU) -std=c11 -Wall -Wextra -Werror -Wno-sign-compare -Wno-format -Os \
+  -ffunction-sections -fdata-sections -fno-unwind-tables \
+  -Ifirmware/include -Ihal -Ihal/feather
+RP2350_OBJ := hal/feather/main.c hal/rp2350/rp2350_board.c hal/feather/sx1262_setup.c $(HAL_FEATHER_SRC) $(FW_CORE)
+
+$(BUILD)/rp2350.uf2: hal/rp2350/start.S hal/rp2350/rp2350_board.c hal/feather/main.c hal/feather/sx1262_setup.c $(HAL_FEATHER_SRC) $(FW_CORE) hal/rp2350/pager.ld tools/uf2.py | $(BUILD) arm-required
+	mkdir -p $(BUILD)/rp2350
+	$(ARM_GCC) $(RP2350_CFLAGS) -c hal/rp2350/start.S -o $(BUILD)/rp2350/start.o
+	for f in $(RP2350_OBJ); do \
+	  $(ARM_GCC) $(RP2350_CFLAGS) -c $$f -o $(BUILD)/rp2350/$$(basename $$f .c).o || exit 1; \
+	done
+	$(ARM_GCC) $(RP2350_CPU) -nostartfiles \
+	  -specs=nano.specs -specs=nosys.specs \
+	  -Wl,-T,hal/rp2350/pager.ld -Wl,-Map,$(BUILD)/rp2350.map -Wl,--gc-sections \
+	  -o $(BUILD)/rp2350.elf $(BUILD)/rp2350/*.o
+	$(ARM_OBJCOPY) -O binary $(BUILD)/rp2350.elf $(BUILD)/rp2350.bin
+	python3 tools/uf2.py $(BUILD)/rp2350.bin $(BUILD)/rp2350.uf2 0x10000000 rp2350
+
+rp2350: $(BUILD)/rp2350.uf2
+
+flash-rp2350: $(BUILD)/rp2350.uf2
+	@if [ ! -d /Volumes/RP2350 ]; then \
+	  echo "RP2350 drive is not mounted."; \
+	  echo "Hold BOOTSEL (SW3) while plugging USB, or hold BOOTSEL and tap RESET (SW4)."; \
+	  exit 1; \
+	fi
+	cp -X $(BUILD)/rp2350.uf2 /Volumes/RP2350/rp2350.uf2
 
 $(BUILD)/feather.uf2: hal/feather/start.S hal/feather/main.c hal/feather/feather_board.c hal/feather/sx1262_setup.c $(HAL_FEATHER_SRC) $(FW_CORE) hal/feather/pager.ld tools/uf2.py | $(BUILD) arm-required
 	mkdir -p $(BUILD)/feather

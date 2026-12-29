@@ -1,0 +1,112 @@
+body {
+  margin: 0;
+  padding: 0;
+  color: var(--vscode-foreground, #ccc);
+  background: var(--vscode-editor-background, #1e1e1e);
+  font-family: var(--vscode-font-family, system-ui, sans-serif);
+  font-size: var(--vscode-font-size, 13px);
+}
+
+header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 8px 14px;
+  background: var(--vscode-editor-background, #1e1e1e);
+  border-bottom: 1px solid var(--vscode-panel-border, #444);
+}
+
+label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#count,
+#readout,
+.size {
+  color: var(--vscode-descriptionForeground, #999);
+}
+
+#readout {
+  margin-left: auto;
+  font-family: var(--vscode-editor-font-family, monospace);
+}
+
+main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+}
+
+.sprite {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--vscode-panel-border, #444);
+  border-radius: 6px;
+  scroll-margin-top: 60px;
+}
+
+.sprite.active {
+  border-color: var(--vscode-focusBorder, #4daafc);
+  box-shadow: 0 0 0 1px var(--vscode-focusBorder, #4daafc);
+}
+
+.name {
+  all: unset;
+  cursor: pointer;
+  font-family: var(--vscode-editor-font-family, monospace);
+}
+
+.name:hover,
+.name:focus-visible {
+  text-decoration: underline;
+}
+
+.lcd {
+  position: relative;
+  padding: var(--pad);
+  background: var(--paper);
+  border-radius: 3px;
+}
+
+body.dark .lcd {
+  background: var(--ink);
+}
+
+.glass {
+  position: relative;
+}
+
+canvas {
+  display: block;
+  width: calc(var(--w) * var(--zoom));
+  height: calc(var(--h) * var(--zoom));
+  image-rendering: pixelated;
+  cursor: crosshair;
+}
+
+.mark {
+  position: absolute;
+  pointer-events: none;
+  outline: 1px solid #ff3b30;
+  background: rgba(255, 59, 48, 0.25);
+}
+
+.mark[hidden] {
+  display: none;
+}
+
+.warning {
+  color: var(--vscode-editorWarning-foreground, #cca700);
+  max-width: 240px;
+}

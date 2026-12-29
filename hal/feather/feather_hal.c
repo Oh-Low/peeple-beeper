@@ -135,6 +135,16 @@ static void beep(void *ctx, uint16_t ms) {
   board_beep(ms);
 }
 
+static void tone(void *ctx, note_t note, uint16_t ms) {
+  (void)ctx;
+  board_tone(note, ms);
+}
+
+static void glide(void *ctx, note_t from, note_t to, uint16_t slide_ms, uint16_t ms) {
+  (void)ctx;
+  board_glide(from, to, slide_ms, ms);
+}
+
 static bool heading_fn(void *ctx, heading_sample_t *out) {
   (void)ctx;
   return board_heading(out);
@@ -199,6 +209,8 @@ void feather_hal_init(hal_t *out) {
   out->battery = battery_fn;
   out->vibe = vibe;
   out->beep = beep;
+  out->tone = tone;
+  out->glide = glide;
   out->gps_fix = gps_fix_fn;
   out->gps_power = gps_power_fn;
   out->heading = heading_fn;
@@ -245,6 +257,16 @@ __attribute__((weak)) bool board_nvm_save(const uint8_t *bytes, size_t len) {
 }
 __attribute__((weak)) void board_vibe(uint16_t ms) { (void)ms; }
 __attribute__((weak)) void board_beep(uint16_t ms) { (void)ms; }
+__attribute__((weak)) void board_tone(note_t note, uint16_t ms) {
+  (void)note;
+  (void)ms;
+}
+__attribute__((weak)) void board_glide(note_t from, note_t to, uint16_t slide_ms, uint16_t ms) {
+  (void)from;
+  (void)to;
+  (void)slide_ms;
+  (void)ms;
+}
 __attribute__((weak)) bool board_battery(battery_t *out) {
   if (out) memset(out, 0, sizeof *out);
   return false;

@@ -1,6 +1,7 @@
 #include "feather_board.h"
 
 #include "feather_hal.h"
+#include "pitch.h"
 #include "sx1262_setup.h"
 
 #include <string.h>
@@ -57,6 +58,12 @@ static uint32_t vibe_until;
 static int vibe_on;
 static uint32_t beep_until;
 static int beep_run;
+static uint16_t beep_want;
+static uint16_t beep_cc;
+static uint16_t glide_from_hz;
+static uint16_t glide_to_hz;
+static uint16_t glide_ms;
+static uint32_t glide_at;
 static uint32_t rtc_epoch;
 static uint8_t gps_buf[256] __attribute__((aligned(4)));
 static uint8_t enc_prev;
@@ -69,6 +76,7 @@ static int back_edge;
 
 static void board_sample(void);
 static void battery_note(void);
+static void beep_hw_off(void);
 static void beep_service(void);
 static void vibe_service(void);
 static int rng_byte(void);
@@ -881,18 +889,30 @@ void board_init(void) {
   gps_start();
 }
 
-static void beep_hw_on(void) {
-  if (beep_run) return;
+static void beep_hw_on(uint16_t hz) {
+  uint32_t cc;
+  if (!hz) hz = hal_note_hz(NOTE_B7);
+  /* A steady level is silent. The pin toggles on compare, so the count is 8 MHz / Hz. */
+  cc = 8000000u / hz;
+  if (cc < 40u) cc = 40u;
+  if (cc > 65535u) cc = 65535u;
+  if (beep_run && beep_cc == (uint16_t)cc) return;
+  /* Retune in place. Stopping the pin to change pitch would drop a slide. */
+  if (beep_run) {
+    beep_cc = (uint16_t)cc;
+    REG(0x4000A540u) = beep_cc;
+    return;
+  }
+  beep_cc = (uint16_t)cc;
   beep_run = 1;
   pin_clr(D2);
   pin_cnf(D2, CNF_OUT);
-  /* 4 kHz. A steady level is silent. */
   REG(0x40006510u) = 3u | (10u << 8) | (3u << 16);
   REG(0x4000A140u) = 0;
   REG(0x4000A504u) = 0;
   REG(0x4000A508u) = 0;
   REG(0x4000A510u) = 0;
-  REG(0x4000A540u) = 2000;
+  REG(0x4000A540u) = beep_cc;
   REG(0x4000A200u) = 1u;
   REG(0x4001F510u) = 0x4000A140u;
   REG(0x4001F514u) = 0x40006000u;
@@ -912,7 +932,8 @@ static void beep_hw_off(void) {
 
 static void beep_service(void) {
   int live = beep_until && (int32_t)(beep_until - rtc_ms()) > 0;
-  if (live) beep_hw_on();
+  if (live && glide_ms) beep_want = hal_glide_hz(glide_from_hz, glide_to_hz, rtc_ms() - glide_at, glide_ms);
+  if (live) beep_hw_on(beep_want);
   else beep_hw_off();
 }
 
@@ -1101,7 +1122,30 @@ void board_vibe(uint16_t ms) {
   vibe_service();
 }
 
-void board_beep(uint16_t ms) {
-  beep_until = ms ? rtc_ms() + ms : 0;
+void board_tone(note_t note, uint16_t ms) {
+  glide_ms = 0;
+  if (!ms) {
+    beep_until = 0;
+    beep_service();
+    return;
+  }
+  beep_want = hal_note_hz(note);
+  beep_until = rtc_ms() + ms;
   beep_service();
 }
+
+void board_glide(note_t from, note_t to, uint16_t slide_ms, uint16_t ms) {
+  if (!ms || !slide_ms || from == to) {
+    board_tone(to, ms);
+    return;
+  }
+  glide_from_hz = hal_note_hz(from);
+  glide_to_hz = hal_note_hz(to);
+  glide_ms = slide_ms > ms ? ms : slide_ms;
+  glide_at = rtc_ms();
+  beep_want = glide_from_hz;
+  beep_until = glide_at + ms;
+  beep_service();
+}
+
+void board_beep(uint16_t ms) { board_tone(NOTE_B7, ms); }

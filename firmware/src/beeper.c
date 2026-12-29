@@ -77,6 +77,7 @@ void beeper_tick(beeper_t *b, const hal_t *hal) {
 
   if (!ctx.got_page && !track_grab) screen_input(&b->screen, hal);
   screen_poll_fish_end(&b->screen, hal);
+  screen_poll_music(&b->screen, hal);
 
   screen_render(&b->screen, hal);
   store_sync(b, hal);
@@ -98,5 +99,5 @@ void beeper_reset(beeper_t *b, const hal_t *hal) {
   b->nvm_hash = 0;
   store_save(b, hal);
   hal->vibe(hal->ctx, 0);
-  hal->beep(hal->ctx, 0);
+  hal->tone(hal->ctx, NOTE_B7, 0);
 }

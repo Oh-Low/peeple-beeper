@@ -204,7 +204,8 @@ static void invert_slant_bar(uint8_t *buf, int x, int y, int w, int h, int cut_l
   }
 }
 
-static void draw_edit_header(uint8_t *buf, uint8_t hh, uint8_t mm) {
+static void draw_edit_header(uint8_t *buf, uint8_t hh, uint8_t mm, const char *title) {
+  if (title && title[0]) display_draw_text_small(buf, 11, 3, title);
   invert_slant_bar(buf, 0, 1, 64, 9, 6, 8);
   for (int k = 0; k < 3; k++) {
     for (int yy = 0; yy <= 7 - k; yy++) {
@@ -253,9 +254,9 @@ static void draw_draft_row(uint8_t *buf, const char *draft, int caret) {
   if (cx <= end_ink - 1) display_invert_rect(buf, cx, 17, caret_w, FONT_SMALL_H);
 }
 
-void text_edit_draw(text_edit_t *edit, uint8_t *buf, uint8_t hh, uint8_t mm) {
+void text_edit_draw(text_edit_t *edit, uint8_t *buf, uint8_t hh, uint8_t mm, const char *title) {
   clamp_caret(edit);
-  draw_edit_header(buf, hh, mm);
+  draw_edit_header(buf, hh, mm, title);
   for (int x = 1; x <= 90; x++) display_set_pixel(buf, x, 13, true);
   draw_draft_row(buf, edit->draft, edit->caret);
   for (int x = 1; x <= 90; x++) display_set_pixel(buf, x, 25, true);

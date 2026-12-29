@@ -94,11 +94,11 @@ The breadboard glass is the BuyDisplay ERM12864 with an ST7567. `feather_board.c
 
 **Role.** Haptic and audio alerts: new page (`vibe(250)`, `beep(80)`), pairing start/complete, canned save, and settings vibe and beep testers.
 
-**HAL hook.** `vibe(ms)` and `beep(ms)`. Duration is milliseconds. `vibe(0)` and `beep(0)` cancel.
+**HAL hook.** `vibe(ms)`, `beep(ms)`, `tone(note, ms)`, and `glide(from, to, slide_ms, ms)`. Duration is milliseconds. A zero duration cancels. A glide sweeps the pin from one note to the next, then holds the destination.
 
-**Pins.** The PS1240 sits on **D2** through 100 Ω. A steady level is silent, so the pin toggles at 4 kHz for the requested time. **D2** is NFC2 until the user-information bit that hands it to GPIO is clear. **A5** drives the motor switch and is held low, so the motor is off until a vibe. High runs it for the requested time. Heading reads that same deadline and hides the arrow while it is running.
+**Pins.** The PS1240 sits on **D2** through 100 Ω. A steady level is silent, so the pin toggles at the note's frequency for the requested time. Beep is B7. Tone plays a named note on the same pin, and this board picks the frequency. **D2** is NFC2 until the user-information bit that hands it to GPIO is clear. **A5** drives the motor switch and is held low, so the motor is off until a vibe. High runs it for the requested time. Heading reads that same deadline and hides the arrow while it is running.
 
-**Emulator.** The RAM HAL stores the last duration in `vibe_ms` and `beep_ms`. The window does not draw a motor or play a tone.
+**Emulator.** The RAM HAL stores the last duration in `vibe_ms` and `beep_ms`, and the pitch in `tone_hz`. The window plays a square wave at that pitch until the duration ends. It does not draw a motor.
 
 ### Battery
 

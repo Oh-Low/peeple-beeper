@@ -22,6 +22,14 @@ typedef struct {
   bool whisper;
   uint16_t vibe_ms;
   uint16_t beep_ms;
+  note_t tone_note;
+  uint16_t tone_hz;
+  uint32_t tone_until;
+  uint16_t glide_from_hz;
+  uint16_t glide_to_hz;
+  uint16_t glide_ms;
+  uint32_t glide_at;
+  bool tone_attack;
   void (*on_tx_raw)(void *user, const uint8_t *bytes, size_t len);
   void *on_tx_user;
   uint32_t rng;

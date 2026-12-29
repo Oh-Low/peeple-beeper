@@ -374,8 +374,9 @@ static void dismiss_sent(screen_t *screen, const hal_t *hal) {
 #define BEEPLE_PAGE_STATS 1
 #define BEEPLE_PAGE_GAMES 2
 #define BEEPLE_SPAN_N 2
-#define BEEPLE_GAME_N 2
+#define BEEPLE_GAME_N 3
 #define BEEPLE_GAME_FISHING 0
+#define BEEPLE_GAME_MUSIC 2
 #define BEEPLE_BODY_Y 22
 #define BEEPLE_GAME_Y 21
 #define BEEPLE_GAME_ART_Y 33
@@ -389,6 +390,10 @@ static bool beeple_sliding(const screen_t *screen, const hal_t *hal) {
 
 static void beeple_turn(screen_t *screen, const hal_t *hal, int dir) {
   if (fishing_playing(&screen->fish)) return;
+  if (music_open(&screen->music)) {
+    music_turn(&screen->music, dir);
+    return;
+  }
   if (beeple_sliding(screen, hal)) return;
   if (screen->beeple_focus == 0) {
     int page = screen->beeple_page + (dir > 0 ? 1 : -1);
@@ -440,7 +445,8 @@ static void on_turn(screen_t *screen, int dir) {
       screen->mode == SCREEN_LOCREAD || screen->mode == SCREEN_TRACKED) {
     return;
   }
-  if (screen->mode == SCREEN_NAMEEDIT || screen->mode == SCREEN_BODYEDIT) {
+  if (screen->mode == SCREEN_NAMEEDIT || screen->mode == SCREEN_BODYEDIT ||
+      screen->mode == SCREEN_SONGNAME) {
     text_edit_turn(&screen->edit, dir);
     return;
   }
@@ -474,13 +480,17 @@ static void on_turn(screen_t *screen, int dir) {
   else if (screen->mode == SCREEN_SETTINGS) clamp_sel(screen, SET_N);
   else if (screen->mode == SCREEN_LOCATE) clamp_sel(screen, screen->contacts->n + 1);
   else if (screen->mode == SCREEN_TRACKASK) clamp_sel(screen, 2);
+  else if (screen->mode == SCREEN_SONGLOAD) {
+    if (screen->songs.n <= 0) screen->sel = 0;
+    else clamp_sel(screen, screen->songs.n);
+  }
 }
 
 static void stop_output_tests(screen_t *screen, const hal_t *hal) {
   screen->vibe_test = false;
   screen->beep_test = false;
   hal->vibe(hal->ctx, 0);
-  hal->beep(hal->ctx, 0);
+  hal->tone(hal->ctx, NOTE_B7, 0);
 }
 
 static void service_vibe_test(screen_t *screen, const hal_t *hal) {
@@ -513,6 +523,11 @@ static void on_back(screen_t *screen, const hal_t *hal) {
     cancel_name_edit(screen);
     return;
   }
+  if (screen->mode == SCREEN_SONGNAME || screen->mode == SCREEN_SONGLOAD) {
+    screen->mode = SCREEN_BEEPLE;
+    music_return(&screen->music, hal);
+    return;
+  }
   if (screen->mode == SCREEN_BODYEDIT) {
     cancel_body_edit(screen);
     return;
@@ -532,6 +547,10 @@ static void on_back(screen_t *screen, const hal_t *hal) {
     return;
   }
   if (screen->mode == SCREEN_BEEPLE) {
+    if (music_open(&screen->music)) {
+      music_back(&screen->music, hal);
+      return;
+    }
     if (fishing_playing(&screen->fish)) {
       fishing_stop(&screen->fish, hal);
       return;
@@ -685,6 +704,22 @@ static int on_press(screen_t *screen, const hal_t *hal) {
     return screen->mode == SCREEN_MENU ? NAV_STAY : NAV_PUSH;
   }
   if (screen->mode == SCREEN_BEEPLE) {
+    if (music_open(&screen->music)) {
+      if (screen->music.picking && screen->music.pick == MUSIC_PICK_SAVE) {
+        music_quiet(&screen->music, hal);
+        screen->mode = SCREEN_SONGNAME;
+        text_edit_begin(&screen->edit, "", PAGE_FROM_MAX, false);
+        return NAV_PUSH;
+      }
+      if (screen->music.picking && screen->music.pick == MUSIC_PICK_LOAD) {
+        music_quiet(&screen->music, hal);
+        screen->mode = SCREEN_SONGLOAD;
+        screen->sel = 0;
+        return NAV_PUSH;
+      }
+      music_press(&screen->music, hal);
+      return NAV_STAY;
+    }
     if (fishing_playing(&screen->fish)) {
       fishing_press(&screen->fish, hal);
       return NAV_STAY;
@@ -695,6 +730,10 @@ static int on_press(screen_t *screen, const hal_t *hal) {
                screen->beeple_page == BEEPLE_PAGE_GAMES &&
                screen->beeple_game == BEEPLE_GAME_FISHING) {
       fishing_start(&screen->fish, hal);
+    } else if (!beeple_sliding(screen, hal) && screen->beeple_focus == 1 &&
+               screen->beeple_page == BEEPLE_PAGE_GAMES &&
+               screen->beeple_game == BEEPLE_GAME_MUSIC) {
+      music_start(&screen->music, hal);
     }
     return NAV_STAY;
   }
@@ -770,6 +809,23 @@ static int on_press(screen_t *screen, const hal_t *hal) {
   if (screen->mode == SCREEN_NAMEEDIT) {
     if (text_edit_press(&screen->edit) == TEXT_PRESS_OK) save_name_edit(screen);
     return screen->mode == SCREEN_NAMEEDIT ? NAV_STAY : NAV_POP;
+  }
+  if (screen->mode == SCREEN_SONGNAME) {
+    if (text_edit_press(&screen->edit) == TEXT_PRESS_OK) {
+      char name[SONG_NAME_MAX + 1];
+      text_edit_draft(&screen->edit, name, sizeof name);
+      if (name[0]) song_book_save(&screen->songs, &screen->music, name);
+      screen->mode = SCREEN_BEEPLE;
+      music_return(&screen->music, hal);
+    }
+    return screen->mode == SCREEN_SONGNAME ? NAV_STAY : NAV_POP;
+  }
+  if (screen->mode == SCREEN_SONGLOAD) {
+    if (screen->sel >= 0 && screen->sel < screen->songs.n) {
+      music_apply_song(&screen->music, &screen->songs.rows[screen->sel], hal);
+      screen->mode = SCREEN_BEEPLE;
+    }
+    return screen->mode == SCREEN_SONGLOAD ? NAV_STAY : NAV_POP;
   }
   if (screen->mode == SCREEN_BODYEDIT) {
     text_edit_press_t result = text_edit_press(&screen->edit);
@@ -860,7 +916,7 @@ void screen_on_page(screen_t *screen, const hal_t *hal, const page_t *page) {
   settings_release(screen);
   stop_output_tests(screen, hal);
   hal->vibe(hal->ctx, 250);
-  hal->beep(hal->ctx, 80);
+  hal->tone(hal->ctx, NOTE_B7, 80);
   light_wake(screen, hal);
   if (screen->mode == SCREEN_SENDING) return;
   screen->mode = SCREEN_ALERT;
@@ -1221,13 +1277,35 @@ static void draw_beeple_game_art(uint8_t *buf, int game) {
       "#.......#.......#.....#...#............#.........#..",
       "#.......#.......#....#.....#...........#.........#..",
   };
+  static const char *music[] = {
+      "################....",
+      "################....",
+      "##............##....",
+      "##............##....",
+      "##............##....",
+      "##............##....",
+      "##............##....",
+      "##............##....",
+      "##............##....",
+      "##............##....",
+      "##............##....",
+      "##............##....",
+      "##............##....",
+      "#####.........#####.",
+      "######........######",
+      "######........######",
+      "######........######",
+      "######........######",
+      ".####..........####.",
+  };
   if (game == BEEPLE_GAME_FISHING) draw_icon(buf, 9, 33, fishing, 31);
+  else if (game == BEEPLE_GAME_MUSIC) draw_icon(buf, 23, 34, music, 19);
   else draw_icon(buf, 2, 35, farming, 29);
 }
 
 static void draw_beeple_game_label(uint8_t *buf, int game, bool marked) {
-  static const char *labels[BEEPLE_GAME_N] = {"Fishing", "Farming"};
-  static const int xs[BEEPLE_GAME_N] = {21, 19};
+  static const char *labels[BEEPLE_GAME_N] = {"Fishing", "Farming", "Music"};
+  static const int xs[BEEPLE_GAME_N] = {21, 19, 23};
   if (game < 0 || game >= BEEPLE_GAME_N) game = 0;
   display_draw_text_small(buf, xs[game], BEEPLE_GAME_Y, labels[game]);
   if (!marked) return;
@@ -1359,6 +1437,29 @@ static void draw_beeple(screen_t *screen, const hal_t *hal, uint8_t *buf) {
   }
   draw_slant_header(screen, buf, hal, "BEEPLE");
   draw_beeple_column(screen, buf, sliding, shift);
+}
+
+static void draw_song_list(screen_t *screen, const hal_t *hal, uint8_t *buf) {
+  const int y0 = 16;
+  const int pitch = 8;
+  int vis = 0;
+  int start = 0;
+  draw_slant_header(screen, buf, hal, "Pick song!");
+  for (int x = 1; x <= 90; x++) display_set_pixel(buf, x, 13, true);
+  if (screen->songs.n <= 0) {
+    display_draw_text_small(buf, 2, y0, "no songs");
+    return;
+  }
+  while (y0 + vis * pitch + FONT_SMALL_H <= DISPLAY_HEIGHT) vis++;
+  if (screen->sel >= vis) start = screen->sel - vis + 1;
+  for (int i = 0; i < vis; i++) {
+    int idx = start + i;
+    int y;
+    if (idx >= screen->songs.n) break;
+    y = y0 + i * pitch;
+    display_draw_text_small(buf, 2, y, screen->songs.rows[idx].name);
+    if (idx == screen->sel) display_invert_rect(buf, 0, y - 1, DISPLAY_WIDTH, pitch);
+  }
 }
 
 static void draw_inbox(screen_t *screen, const hal_t *hal, uint8_t *buf) {
@@ -2037,7 +2138,7 @@ void screen_render(screen_t *screen, const hal_t *hal) {
   light_service(screen, hal);
   service_vibe_test(screen, hal);
   /* A transmit waits in board_sample, which ends a short beep. */
-  if (screen->beep_test && screen->mode == SCREEN_SETTINGS) hal->beep(hal->ctx, 65535);
+  if (screen->beep_test && screen->mode == SCREEN_SETTINGS) hal->tone(hal->ctx, NOTE_B7, 65535);
   uint8_t *buf = screen->buf;
   display_clear(buf);
   if (screen->mode == SCREEN_MENU) draw_menu(screen, hal, buf);
@@ -2058,15 +2159,20 @@ void screen_render(screen_t *screen, const hal_t *hal) {
   else if (screen->mode == SCREEN_PAIR) draw_pair(screen, hal, buf);
   else if (screen->mode == SCREEN_SETTINGS) draw_settings(screen, hal, buf);
   else if (screen->mode == SCREEN_BEEPLE) {
-    if (fishing_playing(&screen->fish)) fishing_draw(&screen->fish, hal, buf);
+    if (music_open(&screen->music)) music_draw(&screen->music, buf);
+    else if (fishing_playing(&screen->fish)) fishing_draw(&screen->fish, hal, buf);
     else draw_beeple(screen, hal, buf);
   }
   else if (screen->mode == SCREEN_TRACKASK) draw_track_ask(screen, hal, buf);
   else if (screen->mode == SCREEN_TRACKED) draw_tracked(screen, hal, buf);
-  else if (screen->mode == SCREEN_NAMEEDIT || screen->mode == SCREEN_BODYEDIT) {
+  else if (screen->mode == SCREEN_NAMEEDIT || screen->mode == SCREEN_BODYEDIT ||
+           screen->mode == SCREEN_SONGNAME) {
     uint8_t hh = 0, mm = 0;
     local_hm(screen, hal, &hh, &mm);
-    text_edit_draw(&screen->edit, buf, hh, mm);
+    text_edit_draw(&screen->edit, buf, hh, mm,
+                   screen->mode == SCREEN_SONGNAME ? "Name song!" : NULL);
+  } else if (screen->mode == SCREEN_SONGLOAD) {
+    draw_song_list(screen, hal, buf);
   } else {
     draw_alert(screen, hal, buf);
   }
@@ -2093,7 +2199,10 @@ void screen_render(screen_t *screen, const hal_t *hal) {
 }
 
 bool screen_handle_text(screen_t *screen, const char *key) {
-  if (screen->mode != SCREEN_NAMEEDIT && screen->mode != SCREEN_BODYEDIT) return false;
+  if (screen->mode != SCREEN_NAMEEDIT && screen->mode != SCREEN_BODYEDIT &&
+      screen->mode != SCREEN_SONGNAME) {
+    return false;
+  }
   return text_edit_handle_text(&screen->edit, key);
 }
 
@@ -2296,6 +2405,16 @@ void screen_poll_fish_end(screen_t *screen, const hal_t *hal) {
   fishing_expire(&screen->fish, hal);
 }
 
+void screen_poll_music(screen_t *screen, const hal_t *hal) {
+  if (!screen || !hal || !music_open(&screen->music)) return;
+  if (screen->mode == SCREEN_SONGNAME || screen->mode == SCREEN_SONGLOAD) return;
+  if (screen->mode != SCREEN_BEEPLE) {
+    music_dismiss(&screen->music);
+    return;
+  }
+  music_poll(&screen->music, hal);
+}
+
 void screen_poll_pose(screen_t *screen, const hal_t *hal) {
   if (!screen || screen->mode != SCREEN_LOCREAD || screen->loc_busy) return;
   if (!hal->heading) return;
@@ -2335,7 +2454,7 @@ bool screen_poll_track(screen_t *screen, const hal_t *hal) {
     screen->mode = SCREEN_TRACKASK;
     screen->sel = 1;
     hal->vibe(hal->ctx, 250);
-    hal->beep(hal->ctx, 80);
+    hal->tone(hal->ctx, NOTE_B7, 80);
     light_wake(screen, hal);
     for (;;) {
       if (hal->encoder_poll(hal->ctx) == ENC_NONE) break;
@@ -2358,7 +2477,7 @@ bool screen_poll_track(screen_t *screen, const hal_t *hal) {
   screen->mode = SCREEN_TRACKED;
   screen->sel = 0;
   hal->vibe(hal->ctx, 250);
-  hal->beep(hal->ctx, 80);
+  hal->tone(hal->ctx, NOTE_B7, 80);
   return true;
 }
 
@@ -2389,6 +2508,7 @@ void screen_poll_send(screen_t *screen, const hal_t *hal) {
     return;
   }
   if (screen->mode == SCREEN_SETTINGS) stop_output_tests(screen, hal);
+  if (screen->mode == SCREEN_BEEPLE && music_open(&screen->music)) music_stop(&screen->music, hal);
   if (screen->mode == SCREEN_BEEPLE && fishing_playing(&screen->fish)) fishing_stop(&screen->fish, hal);
   screen->mode = SCREEN_SENT;
 }
@@ -2442,6 +2562,8 @@ void screen_reset(screen_t *screen) {
   screen->beeple_span = 0;
   screen->beeple_game = 0;
   screen->fish.phase = FISH_OFF;
+  memset(&screen->music, 0, sizeof screen->music);
+  memset(&screen->songs, 0, sizeof screen->songs);
   memset(&screen->step_det, 0, sizeof screen->step_det);
   display_clear(screen->buf);
 }
