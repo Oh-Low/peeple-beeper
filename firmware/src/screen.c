@@ -553,11 +553,16 @@ static void beeple_turn(screen_t *screen, const hal_t *hal, int dir) {
 }
 
 static void on_turn(screen_t *screen, int dir) {
-  if (screen->mode == SCREEN_ALERT || screen->mode == SCREEN_READ ||
+  if (screen->mode == SCREEN_ALERT ||
       screen->mode == SCREEN_PAIR || screen->mode == SCREEN_SENDING ||
       screen->mode == SCREEN_SENT || screen->mode == SCREEN_FAILED ||
-      screen->mode == SCREEN_OUTREAD || screen->mode == SCREEN_LOCATING ||
+      screen->mode == SCREEN_LOCATING ||
       screen->mode == SCREEN_LOCREAD || screen->mode == SCREEN_TRACKED) {
+    return;
+  }
+  if (screen->mode == SCREEN_READ || screen->mode == SCREEN_OUTREAD) {
+    int n = screen->mode == SCREEN_READ ? screen->inbox_n : screen->outbox_n;
+    if (n > 0) screen->reading = (screen->reading + dir + n) % n;
     return;
   }
   if (screen->mode == SCREEN_NAMEEDIT || screen->mode == SCREEN_BODYEDIT ||

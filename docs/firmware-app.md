@@ -70,7 +70,7 @@ Inbox `(n)` on the menu is **kept row count**, not an unread flag — there is n
 
 `screen_mode_t` in `firmware/include/screen.h`. Selection is an inverted row, not a `>` glyph. List screens use `sel == 0` as `< back`, except Inbox, Outbox, and the compose columns, whose rows are the entries. Settings uses `BACK`. Opening a non-empty list starts on row 1. Inbox, Outbox, and Compose open on the first entry.
 
-Encoder **turn** is ignored on alert, read, pair, sending, sent, failed, outread, locating, and locread (those are press/back only). Pair, sending, and locating also ignore press.
+Encoder **turn** is ignored on alert, pair, sending, sent, failed, locating, and locread (those are press/back only). On read and outread it opens the next message in the list, and the ends meet. Pair, sending, and locating also ignore press.
 
 | Screen | What you see | Press | Back |
 |--------|----------------|-------|------|

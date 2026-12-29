@@ -1577,7 +1577,61 @@ static void test_message_facts(void) {
   pass("messages keep their date and strength");
 }
 
+static void solo_turn(solo_t *s, encoder_event_t ev) {
+  emu_hal_push_encoder(&s->ram, ev);
+  solo_tick(s);
+}
+
+static void test_flip_messages(void) {
+  static solo_t s;
+  screen_t *p = solo_init(&s);
+  solo_page(&s, "one");
+  solo_page(&s, "two");
+  solo_page(&s, "three");
+  screen_go_menu(p);
+  p->mode = SCREEN_INBOX;
+  p->sel = 0;
+  solo_press(&s);
+  CHECK(solo_reads(&s, "three"), "the newest is open");
+  solo_turn(&s, ENC_CW);
+  CHECK(solo_reads(&s, "two"), "a turn opens the next one down");
+  solo_turn(&s, ENC_CCW);
+  CHECK(solo_reads(&s, "three"), "and the other way goes back");
+  solo_turn(&s, ENC_CCW);
+  CHECK(solo_reads(&s, "one"), "the ends meet, as in the list");
+  solo_press(&s);
+  CHECK(p->mode == SCREEN_INBOX && p->sel == 2, "leaving selects the one that was open");
+
+  /* Opened from a new beep: flipping away still clears only that beep. */
+  solo_page(&s, "four");
+  solo_page(&s, "five");
+  solo_press(&s);
+  CHECK(solo_reads(&s, "four"), "the oldest new one opens");
+  solo_turn(&s, ENC_CW);
+  CHECK(solo_reads(&s, "three"), "it flips too");
+  solo_back(&s);
+  solo_press(&s);
+  CHECK(solo_reads(&s, "five"), "the other new one is still waiting");
+  solo_back(&s);
+  CHECK(p->mode == SCREEN_INBOX && strcmp(p->inbox[p->sel].body, "one") == 0, "and the place is kept");
+
+  memset(p->outbox, 0, 3 * sizeof p->outbox[0]);
+  p->outbox_n = 3;
+  for (int i = 0; i < 3; i++) p->outbox[i].status = OUTBOX_SENT;
+  p->mode = SCREEN_OUTREAD;
+  p->reading = 0;
+  solo_turn(&s, ENC_CW);
+  CHECK(p->mode == SCREEN_OUTREAD && p->reading == 1, "the outbox flips");
+  solo_turn(&s, ENC_CCW);
+  solo_turn(&s, ENC_CCW);
+  CHECK(p->reading == 2, "and wraps");
+  solo_back(&s);
+  CHECK(p->mode == SCREEN_OUTBOX && p->sel == 2, "back selects the one that was open");
+  pass("the knob flips between messages");
+}
+
 int main(void) {
+  test_flip_messages();
   test_message_facts();
   test_tracking_stays();
   test_tracks_list();
