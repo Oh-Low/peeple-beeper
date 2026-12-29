@@ -111,7 +111,7 @@ beeper_t
 
 The saved fix and the listen schedule still sit on `locate` today. New schedule fields go with the receiver unit in the table above, not onto the nonce list.
 
-The emulator wraps each unit with an `emu_hal_t`, a name (`A`, `B`, …), and an east/north foot position. The bench starts with three radios at east 0 / 75 / 150, north 0. **+ add** / **− remove** in the top bar grow the bench up to 16; the window widens to keep every LCD on screen. The compass under each LCD moves that unit; the mesh uses the straight-line distance and relinks immediately. Each device is ticked independently (`beeper_tick`).
+The emulator wraps each unit with an `emu_hal_t`, a name (`A`, `B`, …), and an east/north foot position. The bench starts with three radios at east 0 / 75 / 150, north 0. **+ add** / **− remove** in the top bar grow the bench up to 16; units that do not fit the window's width wrap onto the next row, and the rows scroll once they are taller than the screen. The compass under each LCD moves that unit; the mesh uses the straight-line distance and relinks immediately. Each device is ticked independently (`beeper_tick`).
 
 ---
 

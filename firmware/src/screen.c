@@ -1804,8 +1804,9 @@ static void draw_locread(screen_t *screen, const hal_t *hal, uint8_t *buf) {
 static void draw_compose_split(screen_t *screen, const hal_t *hal, uint8_t *buf, bool messages) {
   const int y0 = 16;
   const int pitch = 8;
-  const int name_vis = 3;
-  const int msg_vis = 4;
+  int name_vis = 0;
+  while (y0 + name_vis * pitch + FONT_SMALL_H <= DISPLAY_HEIGHT) name_vis++;
+  const int msg_vis = name_vis;
   const int name_x = 2;
   const int name_end = 42;
   const int msg_x = 56;
@@ -1854,7 +1855,7 @@ static void draw_compose_split(screen_t *screen, const hal_t *hal, uint8_t *buf,
   if (messages && screen->sel == n) {
     display_invert_rect(buf, 49, custom_y - 1, DISPLAY_WIDTH - 49, pitch);
   }
-  for (int y = y0; y <= 57; y++) {
+  for (int y = y0; y < DISPLAY_HEIGHT; y++) {
     display_set_pixel(buf, 46, y, true);
     display_set_pixel(buf, 47, y, true);
   }

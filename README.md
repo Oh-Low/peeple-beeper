@@ -38,7 +38,7 @@ sudo dnf install SDL2-devel pkgconf-pkg-config   # Fedora
 pacman -S mingw-w64-ucrt-x86_64-SDL2 mingw-w64-ucrt-x86_64-pkgconf   # MSYS2
 ```
 
-Default bench is three radios at east 0 / 75 / 150 ft, all at north 0 (A reaches C only through B). **+ add** / **− remove** in the top bar grow the bench up to 16 units. Each column is a scaled 128×64 LCD, the radio name, its place on the foot grid, and who it can hear.
+Default bench is three radios at east 0 / 75 / 150 ft, all at north 0 (A reaches C only through B). **+ add** / **− remove** in the top bar grow the bench up to 16 units. Three fit across the starting window and the rest wrap onto more rows; widen the window to fit more across. Scroll over the top bar, or use Page Up and Page Down, when the rows are taller than the screen. Each unit is a scaled 128×64 LCD, the radio name, its place on the foot grid, and who it can hear.
 
 - Click an LCD to focus that radio
 - Scroll or drag on the LCD = encoder
