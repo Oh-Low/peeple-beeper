@@ -1,0 +1,367 @@
+//! A song maker: 16 beats across and 9 notes up, played round and round.
+
+use crate::canvas::{width, Canvas, Font};
+use crate::hal::{Hal, Note};
+use crate::ui::chrome;
+use crate::util::{elapsed, reached, text, Name};
+
+pub const COLUMNS: usize = 16;
+const ROWS: usize = 9;
+pub const SONGS_MAX: usize = 16;
+const BPM_MIN: u8 = 80;
+const BPM_MAX: u8 = 140;
+const BPM_STEP: u8 = 10;
+/// Silence at the end of a beat, so a repeated note starts again.
+const REST_MS: u16 = 40;
+/// How long a note sounds when it is placed.
+const PLACE_MS: u16 = 120;
+const SHORT_SLIDE_MS: u16 = 70;
+
+/// The top row first.
+#[rustfmt::skip]
+static KEYS: [(&str, [Note; ROWS]); 8] = {
+    use Note::*;
+    [
+        ("Cm",    [D8, C8, Bb7, Ab7, G7, F7, Eb7, D7, C7]),
+        ("C",     [D8, C8, B7, A7, G7, F7, E7, D7, C7]),
+        ("Am",    [B7, A7, G7, F7, E7, D7, C7, B6, A6]),
+        ("G",     [A7, G7, Fs7, E7, D7, C7, B6, A6, G6]),
+        ("D",     [E8, D8, Cs8, B7, A7, G7, Fs7, E7, D7]),
+        ("Em",    [Fs8, E8, D8, C8, B7, A7, G7, Fs7, E7]),
+        ("F",     [G7, F7, E7, D7, C7, Bb6, A6, G6, F6]),
+        ("F Lyd", [G7, F7, E7, D7, C7, B6, A6, G6, F6]),
+    ]
+};
+
+static SLIDES: [&str; 3] = ["Off", "Short", "Long"];
+
+/// What is saved of a song.
+#[derive(Clone, Copy)]
+pub struct Song {
+    pub name: Name,
+    pub bpm: u8,
+    pub key: u8,
+    pub slide: u8,
+    /// One for each beat. Bit 0 is the top row.
+    pub beats: [u16; COLUMNS],
+}
+
+impl Song {
+    pub const EMPTY: Song =
+        Song { name: Name::EMPTY, bpm: BPM_MIN, key: 0, slide: 0, beats: [0; COLUMNS] };
+
+    /// Puts anything out of range back to its first setting.
+    fn checked(mut self) -> Song {
+        if !(BPM_MIN..=BPM_MAX).contains(&self.bpm) || !(self.bpm - BPM_MIN).is_multiple_of(BPM_STEP) {
+            self.bpm = BPM_MIN;
+        }
+        if self.key as usize >= KEYS.len() {
+            self.key = 0;
+        }
+        if self.slide as usize >= SLIDES.len() {
+            self.slide = 0;
+        }
+        self
+    }
+}
+
+/// Saved songs, oldest first.
+pub struct Songs {
+    rows: [Song; SONGS_MAX],
+    len: usize,
+}
+
+impl Songs {
+    pub const fn new() -> Self {
+        Songs { rows: [Song::EMPTY; SONGS_MAX], len: 0 }
+    }
+
+    pub fn clear(&mut self) {
+        self.len = 0;
+    }
+
+    /// Adds at the end. The oldest goes if there is no room.
+    pub fn push(&mut self, song: Song) {
+        if self.len == SONGS_MAX {
+            self.rows.rotate_left(1);
+        } else {
+            self.len += 1;
+        }
+        self.rows[self.len - 1] = song;
+    }
+
+    /// Replaces a song with the same name.
+    pub fn save(&mut self, song: Song) {
+        match self.rows[..self.len].iter_mut().find(|s| s.name == song.name) {
+            Some(row) => *row = song,
+            None => self.push(song),
+        }
+    }
+}
+
+impl core::ops::Deref for Songs {
+    type Target = [Song];
+    fn deref(&self) -> &[Song] {
+        &self.rows[..self.len]
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Pick {
+    Play,
+    Edit,
+    Slide,
+    Tempo,
+    Key,
+    Save,
+    Load,
+}
+
+static PICKS: [Pick; 7] =
+    [Pick::Play, Pick::Edit, Pick::Slide, Pick::Tempo, Pick::Key, Pick::Save, Pick::Load];
+
+pub struct Music {
+    pub open: bool,
+    paused: bool,
+    /// The knob is on the buttons and not on the grid.
+    picking: bool,
+    pick: usize,
+    song: Song,
+    /// The note sounding now, for the next one to slide from.
+    voice: Option<Note>,
+    row: usize,
+    col: usize,
+    play_col: usize,
+    /// The first beat has played since `play_at` was last set by hand.
+    started: bool,
+    play_at: u32,
+}
+
+impl Music {
+    pub const fn new() -> Self {
+        Music {
+            open: false,
+            paused: false,
+            picking: false,
+            pick: 0,
+            song: Song::EMPTY,
+            voice: None,
+            row: 0,
+            col: 0,
+            play_col: 0,
+            started: false,
+            play_at: 0,
+        }
+    }
+
+    pub fn start(&mut self, now: u32) {
+        *self = Music { open: true, pick: self.pick, song: self.song, play_at: now, ..Self::new() };
+    }
+
+    pub fn play(&mut self, song: &Song, now: u32) {
+        self.song = song.checked();
+        self.start(now);
+    }
+
+    pub fn song(&self, name: Name) -> Song {
+        Song { name, ..self.song }
+    }
+
+    pub fn stop(&mut self, hal: &mut dyn Hal) {
+        self.open = false;
+        silence(hal);
+    }
+
+    pub fn quiet(&mut self, hal: &mut dyn Hal) {
+        self.voice = None;
+        silence(hal);
+    }
+
+    /// Back from another screen. The grid is where it was.
+    pub fn resume(&mut self, now: u32) {
+        self.open = true;
+        self.voice = None;
+        self.restart_beat(now);
+    }
+
+    fn restart_beat(&mut self, now: u32) {
+        self.started = false;
+        self.play_at = now;
+    }
+
+    /// The button the knob is on.
+    pub fn picked(&self) -> Option<Pick> {
+        self.picking.then(|| PICKS[self.pick])
+    }
+
+    /// Up and down one column, then on to the next.
+    pub fn turn(&mut self, dir: i32) {
+        let step = |at: usize, n: usize| (at as i32 + dir).rem_euclid(n as i32) as usize;
+        if self.picking {
+            self.pick = step(self.pick, PICKS.len());
+        } else {
+            let at = step(self.col * ROWS + self.row, COLUMNS * ROWS);
+            (self.col, self.row) = (at / ROWS, at % ROWS);
+        }
+    }
+
+    pub fn back(&mut self, hal: &mut dyn Hal) {
+        if self.picking {
+            self.stop(hal);
+        } else if self.col == 0 {
+            self.picking = true;
+            self.pick = 0;
+        } else {
+            self.col -= 1;
+        }
+    }
+
+    pub fn press(&mut self, hal: &mut dyn Hal) {
+        let song = &mut self.song;
+        match self.picking.then(|| PICKS[self.pick]) {
+            Some(Pick::Play) => {
+                self.paused = !self.paused;
+                if self.paused {
+                    self.quiet(hal);
+                } else {
+                    self.voice = None;
+                    self.restart_beat(hal.now());
+                }
+            }
+            Some(Pick::Edit) => self.picking = false,
+            Some(Pick::Slide) => song.slide = (song.slide + 1) % SLIDES.len() as u8,
+            Some(Pick::Key) => song.key = (song.key + 1) % KEYS.len() as u8,
+            Some(Pick::Tempo) => {
+                song.bpm = if song.bpm >= BPM_MAX { BPM_MIN } else { song.bpm + BPM_STEP };
+                if self.started {
+                    self.play_at = hal.now().wrapping_add(self.beat_ms());
+                }
+            }
+            // The screens open for these.
+            Some(Pick::Save | Pick::Load) => {}
+            None => {
+                let bit = 1 << self.row;
+                song.beats[self.col] ^= bit;
+                if song.beats[self.col] & bit != 0 {
+                    hal.tone(self.note(self.row), PLACE_MS);
+                }
+                self.col = (self.col + 1) % COLUMNS;
+            }
+        }
+    }
+
+    fn beat_ms(&self) -> u32 {
+        60_000 / self.song.bpm as u32
+    }
+
+    fn note(&self, row: usize) -> Note {
+        KEYS[self.song.key as usize].1[row]
+    }
+
+    pub fn tick(&mut self, hal: &mut dyn Hal) {
+        let now = hal.now();
+        if !self.open || self.paused || !reached(now, self.play_at) {
+            return;
+        }
+        let beat = self.beat_ms();
+        let late = elapsed(now, self.play_at);
+        // The first deadline plays this beat. A later one moves on to the next.
+        let beats = late / beat + self.started as u32;
+        self.started = true;
+        self.play_col = (self.play_col + beats as usize % COLUMNS) % COLUMNS;
+        self.play_at = now.wrapping_sub(late % beat).wrapping_add(beat);
+
+        // The buzzer plays one note at a time, so the highest wins.
+        let notes = self.song.beats[self.play_col];
+        match (0..ROWS).find(|row| notes & (1 << row) != 0) {
+            Some(row) => self.sound(hal, self.note(row), beat as u16),
+            None => self.quiet(hal),
+        }
+    }
+
+    fn sound(&mut self, hal: &mut dyn Hal, note: Note, ms: u16) {
+        let slide = match self.song.slide {
+            1 => SHORT_SLIDE_MS,
+            2 => ms / 2,
+            _ => 0,
+        };
+        match self.voice.filter(|&from| slide > 0 && from != note) {
+            Some(from) => hal.glide(from, note, slide, ms),
+            None if slide > 0 => hal.tone(note, ms),
+            None => hal.tone(note, ms - REST_MS),
+        }
+        self.voice = Some(note);
+    }
+
+    // --- Drawing ---
+
+    pub fn draw(&self, c: &mut Canvas) {
+        chrome::title(c, "Write a song!");
+        let picked = self.picked();
+        let mut button = |x, y, label: &[u8], pick| {
+            c.small(x, y, label);
+            if picked == Some(pick) {
+                c.invert(x, y, width(label), Font::Small.height());
+            }
+        };
+        let song = &self.song;
+        button(106, 3, if self.paused { b"Sing" } else { b"Pause" }, Pick::Play);
+        button(2, 14, b"Edit", Pick::Edit);
+        let slide = text!("Sld: {}", SLIDES[song.slide as usize]);
+        button(2, 22, slide.as_bytes(), Pick::Slide);
+        button(2, 30, text!("BPM: {}", song.bpm).as_bytes(), Pick::Tempo);
+        button(2, 46, b"Save", Pick::Save);
+        button(2, 54, b"Load", Pick::Load);
+
+        let key = KEYS[song.key as usize].0;
+        c.small(2, 38, "Key:");
+        c.small(19, 38, key);
+        if picked == Some(Pick::Key) {
+            c.invert(2, 38, 17 + width(key), Font::Small.height());
+        }
+
+        draw_grid(c);
+        for (col, beat) in song.beats.iter().enumerate() {
+            for row in (0..ROWS).filter(|row| beat & (1 << row) != 0) {
+                let (x, y) = cell(col, row);
+                c.hline(x + 2, y + 2, 2);
+                c.hline(x + 2, y + 3, 2);
+            }
+        }
+        if !self.picking {
+            let (x, y) = cell(self.col, self.row);
+            c.invert(x + 1, y + 1, CELL - 1, CELL - 1);
+        }
+        let (x, y) = cell(self.play_col, ROWS);
+        c.hline(x + 2, y + 1, 2);
+    }
+}
+
+fn silence(hal: &mut dyn Hal) {
+    hal.tone(Note::C7, 0);
+}
+
+const CELL: i32 = 5;
+
+fn cell(col: usize, row: usize) -> (i32, i32) {
+    (43 + col as i32 * CELL, 14 + row as i32 * CELL)
+}
+
+fn draw_grid(c: &mut Canvas) {
+    for row in 0..=ROWS {
+        let (x, y) = cell(0, row);
+        c.hline(x, y, COLUMNS as i32 * CELL + 1);
+    }
+    for col in 0..=COLUMNS {
+        for row in 0..ROWS {
+            let (x, y) = cell(col, row);
+            // Every fourth line is whole. The others leave a gap, so a note sits in open space.
+            if col % 4 == 0 {
+                c.vline(x, y + 1, 4);
+            } else {
+                c.set(x, y + 1);
+                c.set(x, y + 4);
+            }
+        }
+    }
+}

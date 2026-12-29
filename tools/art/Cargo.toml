@@ -1,0 +1,9 @@
+[package]
+name = "art"
+description = "Turns black-and-white PNG pictures into the screen's own format."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

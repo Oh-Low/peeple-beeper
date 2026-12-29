@@ -1,0 +1,9 @@
+[package]
+name = "beeper"
+description = "The pager itself: screens, messages, radio protocol, games. Knows no hardware."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

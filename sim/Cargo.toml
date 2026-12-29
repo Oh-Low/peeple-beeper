@@ -1,0 +1,12 @@
+[package]
+name = "sim"
+description = "Simulated hardware, and a field of pagers that hear each other by distance."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+beeper = { path = "../core" }
+
+[lints]
+workspace = true

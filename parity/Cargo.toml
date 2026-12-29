@@ -1,0 +1,13 @@
+[package]
+name = "parity"
+description = "Runs this pager and the C one side by side and compares them."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+beeper = { path = "../core" }
+sim = { path = "../sim" }
+
+[lints]
+workspace = true

@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = ["core", "sim", "parity", "bench", "board", "chip", "feather", "rp2350", "tools/art", "tools/uf2"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[workspace.lints.clippy]
+# `new` here makes something blank at compile time, which `Default` cannot do.
+new_without_default = "allow"
+len_without_is_empty = "allow"

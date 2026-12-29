@@ -1,14 +1,14 @@
 # Peeple Art Preview
 
-A Cursor extension that draws the `uint8_t` sprite arrays in `firmware/art/art.c` as 1-bit LCD pixel art. Sizes come from the `ART_*_W` and `ART_*_H` defines in `firmware/include/art.h`, and the colors match the bench LCD.
+A Cursor extension that draws the pictures in `core/src/art.rs` as they look on the pager's screen. The colors match the bench.
 
 ```
 python3 tools/art-preview-extension/package.py
-cursor --install-extension build/peeple-art-preview-0.1.0.vsix
+cursor --install-extension build/peeple-art-preview-0.2.0.vsix
 ```
 
-- Open the preview with the preview icon in the `art.c` editor title bar, the **Preview** link above each array, or **Peeple Art: Show Preview** from the command palette.
-- Edits to `art.c` or `art.h` redraw the preview as you type.
-- Moving the cursor through an array outlines the eight pixels that byte holds.
-- Clicking a pixel selects its byte in `art.c`. Clicking a sprite name selects its declaration.
-- Hovering inside an array shows that sprite in place.
+- Open the preview with the preview icon in the `art.rs` editor title bar, the **Preview** link above each picture, or **Peeple Art: Show Preview** from the command palette.
+- Edits to `art.rs` redraw the preview as you type.
+- Moving the cursor through a picture outlines the eight pixels that byte holds.
+- Clicking a pixel selects its byte in `art.rs`. Clicking a picture's name selects its declaration.
+- Hovering inside a picture shows that picture in place.

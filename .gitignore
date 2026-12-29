@@ -50,3 +50,6 @@ manufacturing/pcbv2/*.zip
 manufacturing/pcbv2/*.step
 manufacturing/pcbv2/*.pdf
 manufacturing/pcbv2/*.csv
+
+# Rust
+/target/

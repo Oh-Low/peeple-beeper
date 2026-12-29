@@ -4,7 +4,7 @@ This is the wiring checklist for a single bench unit. It assumes you have never 
 
 You are building one pager on a breadboard: a Feather nRF52840, a 915 MHz SX1262 radio, a 128×64 FSTN screen, a knob, a back button, a vibration motor, a piezo, a GPS, an LSM303AGR compass, and a LiPo. The three demo units are three copies of this same checklist.
 
-The Feather already contains a small program from Adafruit called a bootloader. That program only lets the Mac see the board. Wire the breadboard with power off. When the wires are in, `make bringup` is the glass that checks the switches, compass, radio, and GPS, and `make feather` is the pager image that uses these pins.
+The Feather already contains a small program from Adafruit called a bootloader. That program only lets the Mac see the board. Wire the breadboard with power off. When the wires are in, `make feather-wire-test` is the image that checks the switches, compass, radio, and GPS, and `make feather` is the pager image that uses these pins.
 
 Do the steps in order. Do not skip ahead to the battery.
 
@@ -374,30 +374,30 @@ The pager image is `make feather`, then `make flash-feather` once `FTHR840BOOT` 
 
 ## Wire test
 
-Piezo and motor stay for later. This test talks to the parts that are already wired and draws the result on the glass. Once the radio answers, each board sends a short ping once a second at −9 dBm. The other board's glass counts those pings.
+This test talks to the parts that are already wired and draws the result on the glass. The piezo and motor stay quiet.
 
-The build needs `arm-none-eabi-gcc`. Double-tap reset until a drive named `FTHR840BOOT` appears, then:
+Run `make targets` once, which downloads what Rust needs to build for the chip. Double-tap reset until a drive named `FTHR840BOOT` appears, then:
 
 ```
-make bringup
-make flash-bringup
+make flash-feather-wire-test
 ```
 
-The red LED on the Feather blinks three times, then keeps pulsing. A fast blink that never settles means the chip faulted. This image turns the **D13** pull-up on, so the backlight comes on. The glass has a border and these lines:
+The red LED stays off. If it blinks, the chip faulted. This image turns the **D13** pull-up on, so the backlight comes on. The glass has a border and these lines:
 
-- `BRINGUP` is the title.
-- `D6 D9 A3 A4` sit at `1` while the switch is open and `0` while you hold it or pass a knob click. This image turns the internal pull-ups on. The knob also changes the glass voltage. The title shows that setting as `EV` and `R`. Turn until the picture is readable straight on. One direction lightens it.
-- `ACC 33 OK` and `MAG 40 OK` are the compass answering on I2C.
-- `RF 1424 OK` is the radio answering on SPI after one reset pulse on `D12`. It then becomes `T012 D012 R003 C000`. `T` is send attempts. `D` is sends the chip finished. `R` is good pings heard. `C` is pings that arrived with a bad CRC. A click on Back switches `T` to `LIS` and this board only listens. Click Back again and it sends.
-- Press the knob to open the GPS page. Press it again to return. The first line is `FIX A` or `FIX V`, the satellite count, and `H` for HDOP. A larger HDOP is a rougher fix. Below that are the latitude and longitude as the receiver sent them, then UTC. `ACC` and `MAG` are the three axes in the same counts the pager reads. About 16384 on one accel axis is 1 g, so a flat board reads near `+16384` or `-16384` on Z and near zero on X and Y. Turning the board moves the magnetometer counts. The end of the `MAG` line is the direction those axes face: `N`, `NE`, `E`, `SE`, `S`, `SW`, `W`, or `NW`. The counts on the line stay raw. The letter adds 275 to X and 45 to Y, subtracts 21°, then uses the same 8-way cut as the pager. The 21° is how far south of due east the angle sat when the device was aimed east. `----` means that field has not arrived. `NMEA` is the byte count and the number of sentences. Back still switches the radio between sending and listen-only while this page is up.
-- The bottom line then reads `M5 S2 P1 WOK I-110 -040`. `M5` means the chip is listening (`M2` is standby, `M6` is sending). `S` is the command status: `S2` means a packet is waiting, `S5` means the command failed, and `S6` means transmit finished. `P1` means LoRa (`P0` is the other modem). `WOK` means a settings write could be read back (`WNO` means the write was ignored). `I` is the signal strength right now, then the strongest one seen, both in dBm. `----` means that reading has not happened. The radio's 32 MHz clock is a TCXO powered from its DIO3 pin.
+- `FEATHER 3.87V BAT` is the battery, and `BAT` or `USB` for where the power comes from.
+- `A:1 B:1 S:1 K:1` are the knob's two contacts, its press switch, and Back. Each is `1` while open and `0` while closed.
+- `ACC 33` and `MAG 40` are the compass answering on I2C, each with its X, Y, and Z. About 16384 on one `ACC` axis is 1 g, so a flat board reads near that on Z and near zero on X and Y. Turning the board moves the `MAG` numbers.
+- `RF OK T0 D0 R0 C0` is the radio answering on SPI. Click Back to send a short ping once a second at −9 dBm, and again to stop. `T` is pings tried, `D` is pings the chip finished sending, `R` is pings heard from another board, and `C` is any that arrived damaged.
+- `GPS 1234 $12 R1` is bytes and sentences from the GPS, and the level of its line.
 
-`--` means that part never answered. `NO` means it answered with a different id. A mirrored picture still means the screen is on the bus.
+`--` means that part never answered, followed by any addresses that did. `NO` means it answered with a different id. A mirrored picture still means the screen is on the bus.
+
+Turning the knob changes the contrast. Turn until the picture is readable straight on. Pressing it opens a second page, and pressing again returns. That page has the GPS position as the pager stores it (ten-thousandths of a minute), the time in UTC, the heading in degrees with the Feather's calibration, the strength of the last ping heard, and the contrast as `EV` and `R`.
 
 ## Related
 
 - [feather.md](feather.md) is the pin contract for this breadboard.
-- [hal.md](hal.md) is the function list `make feather` already calls on these pins.
+- [architecture.md](architecture.md) is where the code for these pins is.
 - [feather-carrier.md](feather-carrier.md) is the same wiring drawn as a carrier schematic.
 
 Pin names in this checklist were checked against the Waveshare Pico-LoRa-SX1262 schematic, the BuyDisplay ERM12864-9 pin table, and the Adafruit pinouts for the Feather nRF52840 Express, the Ultimate GPS, and the LSM303AGR breakout.

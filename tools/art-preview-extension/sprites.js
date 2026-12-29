@@ -1,7 +1,5 @@
 'use strict';
 
-const fs = require('fs');
-const path = require('path');
 const zlib = require('zlib');
 
 const PAPER = [207, 212, 192];
@@ -12,41 +10,9 @@ function blankComments(text) {
   return text.replace(/\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*/g, (m) => m.replace(/[^\n]/g, ' '));
 }
 
-function cInteger(token) {
-  const m = /^(0[xX][0-9a-fA-F]+|0[bB][01]+|\d+)[uUlL]*$/.exec(token);
-  return m ? Number(m[1]) : null;
-}
-
-function readDefines(text, into = new Map()) {
-  for (const m of blankComments(text).matchAll(/^[ \t]*#[ \t]*define[ \t]+(\w+)[ \t]+(.+)$/gm)) {
-    into.set(m[1], m[2].trim());
-  }
-  return into;
-}
-
-function dimension(defines, name) {
-  let raw = defines.get(name);
-  for (let depth = 0; raw !== undefined && depth < 8; depth++) {
-    raw = raw.replace(/^\(\s*(.*?)\s*\)$/, '$1');
-    const value = cInteger(raw);
-    if (value !== null) return value > 0 && value <= MAX_SIDE ? value : null;
-    raw = defines.get(raw);
-  }
-  return null;
-}
-
-function findDimensions(defines, name, length) {
-  const tags = [name.toUpperCase()];
-  const lenTag = /^(\w+)_LEN$/.exec(length);
-  if (lenTag) tags.unshift(lenTag[1]);
-  const expr = defines.get(length) ?? length;
-  for (const m of expr.matchAll(/\b(\w+)_W\b/g)) tags.push(m[1]);
-  for (const tag of tags) {
-    const width = dimension(defines, `${tag}_W`);
-    const height = dimension(defines, `${tag}_H`);
-    if (width && height) return { width, height };
-  }
-  return null;
+function integer(token) {
+  const m = /^(0x[0-9a-fA-F_]+|0b[01_]+|[0-9][0-9_]*)$/.exec(token);
+  return m ? Number(m[1].replaceAll('_', '')) : null;
 }
 
 function parseBytes(body, base) {
@@ -54,7 +20,7 @@ function parseBytes(body, base) {
   const ranges = [];
   let error = null;
   for (const m of body.matchAll(/[^,\s]+/g)) {
-    const value = cInteger(m[0]);
+    const value = integer(m[0]);
     if (value === null || value > 255) error ??= `"${m[0]}" is not a byte`;
     bytes.push(value !== null && value <= 255 ? value : 0);
     ranges.push([base + m.index, base + m.index + m[0].length]);
@@ -70,7 +36,7 @@ function byteColumn(width, index) {
   return { x: index % width, y: Math.floor(index / width) * 8 };
 }
 
-// Same page layout as display_blit_sprite in firmware/src/display.c.
+// Same layout as Picture::ink in core/src/canvas.rs.
 function decode(bytes, width, height) {
   const pixels = Buffer.alloc(width * height);
   for (let y = 0; y < height; y++) {
@@ -81,45 +47,32 @@ function decode(bytes, width, height) {
   return pixels;
 }
 
-function parseSprites(source, header = '') {
+function parseSprites(source) {
   const text = blankComments(source);
-  const defines = readDefines(text, readDefines(header));
   const sprites = [];
-  const decl = /\buint8_t\s+(?:const\s+)?(\w+)\s*\[([^\]]*)\]\s*=\s*\{/g;
+  const decl = /\bstatic\s+(\w+)\s*:\s*Picture\s*=\s*Picture\s*\{\s*width:\s*(\w+),\s*height:\s*(\w+),\s*bits:\s*&\[/g;
   for (const m of text.matchAll(decl)) {
-    const name = m[1];
-    const size = findDimensions(defines, name, m[2].trim());
-    if (!size) continue;
+    const [width, height] = [integer(m[2]), integer(m[3])];
+    if (!(width > 0 && width <= MAX_SIDE && height > 0 && height <= MAX_SIDE)) continue;
     const bodyStart = m.index + m[0].length;
-    const close = text.indexOf('}', bodyStart);
+    const close = text.indexOf(']', bodyStart);
     const bodyEnd = close < 0 ? text.length : close;
     const { bytes, ranges, error } = parseBytes(text.slice(bodyStart, bodyEnd), bodyStart);
-    const expected = size.width * Math.ceil(size.height / 8);
+    const expected = width * Math.ceil(height / 8);
     const count = bytes.length === expected ? null : `${bytes.length} of ${expected} bytes`;
     const lineStart = text.lastIndexOf('\n', m.index) + 1;
     sprites.push({
-      name,
-      ...size,
+      name: m[1],
+      width,
+      height,
       start: lineStart,
       end: close < 0 ? text.length : close + 1,
       ranges,
       warning: error ?? count,
-      pixels: decode(bytes, size.width, size.height),
+      pixels: decode(bytes, width, height),
     });
   }
   return sprites;
-}
-
-function findHeader(sourcePath, source) {
-  const dir = path.dirname(sourcePath);
-  const includes = [...blankComments(source).matchAll(/^[ \t]*#[ \t]*include[ \t]+"([^"]+)"/gm)].map((m) => m[1]);
-  for (const inc of [...includes, 'art.h']) {
-    for (const base of [dir, path.join(dir, '..', 'include'), path.join(dir, 'include')]) {
-      const candidate = path.join(base, inc);
-      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
-    }
-  }
-  return null;
 }
 
 function locate(sprites, offset) {
@@ -172,4 +125,4 @@ function toPng(sprite, scale) {
   ]);
 }
 
-module.exports = { PAPER, INK, parseSprites, findHeader, locate, byteIndex, byteColumn, toPng };
+module.exports = { PAPER, INK, parseSprites, locate, byteIndex, byteColumn, toPng };

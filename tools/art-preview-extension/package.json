@@ -1,8 +1,8 @@
 {
   "name": "peeple-art-preview",
   "displayName": "Peeple Art Preview",
-  "description": "Shows the sprite arrays in firmware/art/art.c as they look on the Peeple Beeper LCD.",
-  "version": "0.1.0",
+  "description": "Shows the pictures in core/src/art.rs as they look on the Peeple Beeper LCD.",
+  "version": "0.2.0",
   "publisher": "peeple-beeper",
   "engines": {
     "vscode": "^1.80.0"
@@ -11,9 +11,8 @@
     "Visualization"
   ],
   "activationEvents": [
-    "onLanguage:c",
-    "onLanguage:cpp",
-    "workspaceContains:**/firmware/art/art.c"
+    "onLanguage:rust",
+    "workspaceContains:**/core/src/art.rs"
   ],
   "main": "./extension.js",
   "scripts": {
@@ -32,7 +31,7 @@
       "editor/title": [
         {
           "command": "peepleArt.showPreview",
-          "when": "resourceFilename == art.c",
+          "when": "resourceFilename == art.rs",
           "group": "navigation"
         }
       ]

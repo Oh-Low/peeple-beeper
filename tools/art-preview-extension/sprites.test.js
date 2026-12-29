@@ -4,20 +4,22 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-const { parseSprites, findHeader, locate, byteIndex, byteColumn, toPng } = require('./sprites');
+const { parseSprites, locate, byteIndex, byteColumn, toPng } = require('./sprites');
 
-const artC = path.resolve(__dirname, '../../firmware/art/art.c');
-const source = fs.readFileSync(artC, 'utf8');
-const sprites = parseSprites(source, fs.readFileSync(findHeader(artC, source), 'utf8'));
+const source = fs.readFileSync(path.resolve(__dirname, '../../core/src/art.rs'), 'utf8');
+const sprites = parseSprites(source);
+const picture = (name, width, height, bits) =>
+  `pub static ${name}: Picture = Picture {\n    width: ${width},\n    height: ${height},\n    bits: &[${bits}],\n};\n`;
 
-test('reads every array in art.c with its declared size', () => {
-  const declared = [...source.matchAll(/uint8_t (\w+)\[/g)].map((m) => m[1]);
+test('reads every picture in art.rs with its size', () => {
+  const declared = [...source.matchAll(/pub static (\w+)/g)].map((m) => m[1]);
+  assert.ok(declared.length > 10);
   assert.deepStrictEqual(sprites.map((s) => s.name), declared);
   for (const s of sprites) assert.strictEqual(s.warning, null, s.name);
 });
 
 test('bit 0 is the top of each 8-row page', () => {
-  const [s] = parseSprites('const uint8_t a[A_LEN] = {0x01, 0x00, 0x00, 0x02}; // 0xff', '#define A_W 2\n#define A_H 10\n');
+  const [s] = parseSprites(`${picture('A', 2, 10, '0x01, 0x00, 0x00, 0x02')} // 0xff`);
   const on = [...s.pixels].flatMap((p, i) => (p ? [[i % 2, Math.floor(i / 2)]] : []));
   assert.deepStrictEqual(on, [[0, 0], [1, 9]]);
   assert.strictEqual(s.warning, null);
@@ -33,9 +35,8 @@ test('maps between source bytes and pixels', () => {
   assert.strictEqual(locate(sprites, 0), null);
 });
 
-test('reports malformed and short arrays and skips unsized ones', () => {
-  const text = 'const uint8_t a[] = {0x, 1};\nconst uint8_t b[] = {1};\nconst uint8_t c[] = {1};';
-  const [a, b, ...rest] = parseSprites(text, '#define A_W 2\n#define A_H 8\n#define B_W 3\n#define B_H 8\n');
+test('reports malformed and short pictures and skips ones with no size', () => {
+  const [a, b, ...rest] = parseSprites(picture('A', 2, 8, '0x, 1') + picture('B', 3, 8, '1') + picture('C', 0, 8, '1'));
   assert.match(a.warning, /not a byte/);
   assert.strictEqual(b.warning, '1 of 3 bytes');
   assert.deepStrictEqual(rest, []);

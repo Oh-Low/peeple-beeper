@@ -6,8 +6,9 @@ Work for the v3 board (`hardware/rp2350/peeple.kicad_sch`), built by hand with a
 
 As of 2026-12-28, one board has been built by hand.
 
-- The wire test (`make bringup-rp2350`) ran on 2026-12-20 and 21. The glass, backlight, motor, controls, accelerometer, and GPS worked, the GPS after its joints were resoldered. The magnetometer was replaced, and the radio needed a wire patch for the footprint fault below. All parts were reported working after that.
-- The pager image (`make rp2350`) was flashed on 2026-12-21. Whether it boots has not been recorded.
+- The C version's wire test ran on 2026-12-20 and 21. The glass, backlight, motor, controls, accelerometer, and GPS worked, the GPS after its joints were resoldered. The magnetometer was replaced, and the radio needed a wire patch for the footprint fault below. All parts were reported working after that.
+- The C version's pager image was flashed on 2026-12-21. Whether it boots has not been recorded.
+- No Rust image has been run on the board. Start with `make flash-rp2350-wire-test`.
 
 ## Do not order this layout yet
 
@@ -58,15 +59,15 @@ Before any power, measure resistance to `GND` on `VSYS`, `+3V3`, and `+1V1`. Non
 
 ## Firmware image
 
-`hal/rp2350/rp2350_board.c` drives the pins, with `start.S` and `pager.ld` beside it. The rest is shared with the Feather: `main.c`, `feather_hal.c`, and `sx1262_setup.c`. There is no Pico SDK. `make rp2350` builds it, and `make flash-rp2350` copies it once the `RP2350` drive is mounted.
+`rp2350/` drives the chip and its pins, and `board/` drives the parts on them. There is no Pico SDK. `make rp2350` builds the pager, and `make flash-rp2350` copies it once the `RP2350` drive is mounted. `make rp2350-wire-test` and `make flash-rp2350-wire-test` do the same for the wire test.
 
-- **Clock.** The chip runs from the 12 MHz crystal, and SysTick keeps milliseconds. An earlier wire test hung while switching the system clock, so the wire test skips that step. The pager image makes the switch a different way.
+- **Clock.** The chip runs from the 12 MHz crystal, and SysTick keeps milliseconds. An early wire test hung while switching the system clock. Both images now make the switch a different way, which has not been confirmed. The backlight is lit before the switch, and the wire test buzzes the motor after it.
 - **Radio.** HT-RA62, an SX1262 like the Feather's, with the same setup list. SPI is driven in software on GPIO12 (MISO), GPIO14 (SCK), GPIO15 (MOSI). CS GPIO13, RESET GPIO16, BUSY GPIO17. DIO1 on GPIO18 is not used; the driver polls BUSY.
 - **Screen.** ST7567 on the same SPI pins. CS GPIO19, A0 GPIO20, RESET GPIO21. Backlight is a high on GPIO22.
 - **Controls.** Encoder A / B on GPIO6 / GPIO7, push on GPIO8, Back on GPIO9. All active low, with the internal pull-ups on. PEC11R, 24 pulses and 24 detents, one step per detent.
 - **Accelerometer.** SC7A20H at 0x19. Same register map as the LSM303AGR accelerometer the Feather reads. Only WHO_AM_I (0x0F) differs: 0x11 instead of 0x33.
 - **Magnetometer.** QMC5883P at 0x2C. Chip ID at 0x00 reads 0x80. Setup is 0x29 ← 0x06 (axis signs), 0x0B ← 0x08 (set/reset on, ±8 G), 0x0A ← 0xCD (normal mode, 200 Hz). X, Y, Z are at 0x01–0x06, LSB first, signed 16-bit.
-- **GPS.** UART0 at 9600, receive only on GPIO1. The ATGM336H sends `$GNRMC`; `nmea.c` already matches any talker. A low on GPIO2 powers it, the inverse of the Feather's enable. GPIO3 is reset and is never driven high. GPIO0 stays an input so U1 does not feed the module through RXD.
+- **GPS.** UART0 at 9600, receive only on GPIO1. The ATGM336H sends `$GNRMC`; any talker is accepted. A low on GPIO2 powers it, the inverse of the Feather's enable. GPIO3 is reset and is never driven high. GPIO0 stays an input so U1 does not feed the module through RXD.
 - **Battery.** GPIO26 (ADC0) is half the cell. GPIO27 (ADC1) is USB present. Charge is 500 mA into 2000 mAh, not the Feather's 200 mA into 1200 mAh.
 - **Haptics.** Motor is a high on GPIO10. Piezo is GPIO11, PWM slice 5 channel B, at the note's frequency.
 - **Store.** The 100 KB NVM blob goes in the top 128 KB of the 2 MB flash, written through the boot ROM.

@@ -1,0 +1,13 @@
+[package]
+name = "bench"
+description = "Pagers in a desktop window, on a field where distance matters."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+beeper = { path = "../core" }
+sim = { path = "../sim" }
+
+[lints]
+workspace = true

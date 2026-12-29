@@ -1,0 +1,343 @@
+//! Pagers in a desktop window, on a field where distance matters.
+//!
+//! `bench --picture FILE [KEYS]` presses some keys on the first pager, writes one picture of the
+//! window, and quits. `d` and `u` turn the knob, `p` presses it, and `b` is Back.
+
+mod draw;
+mod sdl;
+
+use beeper::gps::Offset;
+use beeper::hal::{Date, Knob, WallClock};
+use draw::{Layout, Spot};
+use sdl::{Event, Key, Window};
+use sim::{Field, UNITS_MAX};
+use std::path::PathBuf;
+
+const FRAME_MS: u32 = 16;
+/// Feet apart, so the first can hear the second but not the third.
+const APART: i32 = 75;
+const LOUDNESS: i32 = 5000;
+
+struct Bench {
+    window: Window,
+    field: Field,
+    focus: usize,
+    scroll: i32,
+    /// `None` keeps nothing.
+    folder: Option<PathBuf>,
+    /// What is in each unit's file.
+    on_disk: Vec<Vec<u8>>,
+    /// Where each buzzer is in its wave, out of the sample rate.
+    phases: Vec<u32>,
+    /// A press began on a screen: how far it was dragged since the last click of the knob, and
+    /// whether it moved at all.
+    drag: Option<(i32, bool)>,
+}
+
+impl Bench {
+    fn save_path(&self, id: u32) -> Option<PathBuf> {
+        Some(self.folder.as_ref()?.join(format!("pager-{id}.bin")))
+    }
+
+    fn add(&mut self) {
+        let n = self.field.units.len();
+        if n >= UNITS_MAX {
+            return;
+        }
+        let east = self.field.units.iter().map(|u| u.place.east).max().map_or(0, |e| e + APART);
+        let name = ((b'A' + n as u8) as char).to_string();
+        let mut saved = Vec::new();
+        let folder = self.folder.clone();
+        self.field.add_stranger(&name, Offset { north: 0, east }, |id| {
+            let path = folder.map(|f| f.join(format!("pager-{id}.bin")));
+            saved = path.and_then(|p| std::fs::read(p).ok()).unwrap_or_default();
+            saved.clone()
+        });
+        self.on_disk.push(saved);
+        self.phases.push(0);
+        // A pager reads what it saved on its first tick.
+        self.field.tick(n, sdl::ticks(), clock());
+        self.field.introduce_all();
+    }
+
+    fn remove(&mut self) {
+        if self.field.units.len() > 1 {
+            self.field.remove_last();
+            self.on_disk.pop();
+            self.phases.pop();
+            self.focus = self.focus.min(self.field.units.len() - 1);
+        }
+    }
+
+    fn layout(&self) -> Layout {
+        Layout::new(self.window.size().0, self.scroll)
+    }
+
+    fn scroll_to(&mut self, y: i32) {
+        let max = draw::scroll_max(&self.layout(), self.field.units.len(), self.window.size().1);
+        self.scroll = y.clamp(0, max);
+    }
+
+    fn fit_window(&mut self) {
+        self.window.set_height(self.layout().height(self.field.units.len()));
+        self.scroll_to(self.scroll);
+    }
+
+    fn knob(&mut self, event: Knob) {
+        self.field.units[self.focus].machine.push_knob(event);
+    }
+
+    fn press(&mut self) {
+        self.knob(Knob::Press);
+        self.knob(Knob::Release);
+    }
+
+    fn turn(&mut self, down: bool) {
+        self.knob(if down { Knob::Clockwise } else { Knob::CounterClockwise });
+    }
+
+    fn move_unit(&mut self, i: usize, east: i32, north: i32) {
+        let step = if self.window.shift_held() { 25 } else { 5 };
+        let place = &mut self.field.units[i].place;
+        place.east = (place.east + east * step).clamp(-9999, 9999);
+        place.north = (place.north + north * step).clamp(-9999, 9999);
+    }
+
+    fn click(&mut self) {
+        let n = self.field.units.len();
+        self.drag = None;
+        let Some(spot) = self.layout().spot(self.window.mouse(), n) else { return };
+        match spot {
+            Spot::Add => {
+                self.add();
+                self.fit_window();
+                self.scroll_to(i32::MAX);
+                return;
+            }
+            Spot::Remove => {
+                self.remove();
+                self.fit_window();
+                return;
+            }
+            Spot::Panel(_) => return,
+            Spot::Screen(i)
+            | Spot::Move(i, ..)
+            | Spot::Tip(i)
+            | Spot::Shake(i)
+            | Spot::Sky(i)
+            | Spot::Sample(i)
+            | Spot::Face(i, _) => self.focus = i,
+        }
+        let turn = if self.window.shift_held() { 45 } else { 15 };
+        let unit = &mut self.field.units[self.focus];
+        match spot {
+            Spot::Screen(_) => self.drag = Some((0, false)),
+            Spot::Move(i, east, north) => self.move_unit(i, east, north),
+            Spot::Tip(_) => unit.machine.tilt_deg = if unit.machine.tilt_deg > 20 { 0 } else { 25 },
+            Spot::Shake(_) => unit.machine.still = !unit.machine.still,
+            Spot::Sky(_) => unit.sky = !unit.sky,
+            Spot::Sample(_) => unit.beeper.link.locate.listen_soon(sdl::ticks()),
+            Spot::Face(_, way) => {
+                let degrees = &mut unit.machine.heading_deg;
+                *degrees = (*degrees + way * turn).rem_euclid(360);
+            }
+            Spot::Add | Spot::Remove | Spot::Panel(_) => {}
+        }
+    }
+
+    fn wheel(&mut self, up: i32) {
+        match self.layout().spot(self.window.mouse(), self.field.units.len()) {
+            Some(Spot::Screen(i)) => {
+                self.focus = i;
+                self.turn(up < 0);
+            }
+            None | Some(Spot::Add | Spot::Remove) => self.scroll_to(self.scroll - up * 48),
+            Some(
+                Spot::Panel(i)
+                | Spot::Move(i, ..)
+                | Spot::Tip(i)
+                | Spot::Shake(i)
+                | Spot::Sky(i)
+                | Spot::Sample(i)
+                | Spot::Face(i, _),
+            ) => {
+                self.focus = i;
+                self.move_unit(i, 0, up.signum());
+            }
+        }
+    }
+
+    fn handle(&mut self, event: Event) {
+        match event {
+            Event::Quit => {}
+            Event::MouseDown => self.click(),
+            Event::MouseUp => {
+                if let Some((_, false)) = self.drag.take() {
+                    self.press();
+                }
+            }
+            Event::Drag(down) => {
+                let Some((so_far, moved)) = self.drag else { return };
+                let so_far = so_far + down;
+                (0..so_far.abs() / 8).for_each(|_| self.turn(down > 0));
+                self.drag = Some((so_far % 8, moved || down != 0));
+            }
+            Event::Wheel(up) => self.wheel(up),
+            Event::Key(Key::Up) => self.turn(false),
+            Event::Key(Key::Down) => self.turn(true),
+            Event::Key(Key::PageUp) => self.scroll_to(self.scroll - draw::ROW_H),
+            Event::Key(Key::PageDown) => self.scroll_to(self.scroll + draw::ROW_H),
+            Event::Key(Key::Escape) => self.field.units[self.focus].machine.push_back(),
+            Event::Key(Key::Enter) => self.press(),
+            Event::Key(Key::Backspace) => self.field.units[self.focus].beeper.ui.delete(),
+            // Space is a press, and j and k turn the knob, so those cannot be typed.
+            Event::Key(Key::Space) => self.press(),
+            Event::Letter(b' ') => {}
+            Event::Letter(b'j') => self.turn(true),
+            Event::Letter(b'k') => self.turn(false),
+            Event::Letter(letter) => self.field.units[self.focus].beeper.ui.insert(letter),
+        }
+    }
+
+    fn tick(&mut self, now: u32) {
+        let clock = clock();
+        let (right, down) = self.window.arrows_held();
+        for i in 0..self.field.units.len() {
+            let unit = &mut self.field.units[i];
+            // The arrow keys tip the pager in front while it fights a fish.
+            unit.machine.accel = unit.beeper.ui.is_tilt_steered().then(|| {
+                const TIP: i32 = 250;
+                let held = (i == self.focus) as i32 * TIP;
+                ((-right * held) as i16, (down * held) as i16, 1000)
+            });
+            self.field.tick(i, now, clock);
+            self.save(i);
+        }
+        self.play(now);
+    }
+
+    fn save(&mut self, i: usize) {
+        let unit = &self.field.units[i];
+        if unit.machine.saved == self.on_disk[i] {
+            return;
+        }
+        let Some(path) = self.save_path(unit.id) else { return };
+        if let Err(e) = std::fs::write(&path, &unit.machine.saved) {
+            eprintln!("{}: {e}", path.display());
+        }
+        self.on_disk[i].clone_from(&unit.machine.saved);
+    }
+
+    /// Keeps a little more than one frame of sound waiting.
+    fn play(&mut self, now: u32) {
+        let Some(waiting) = self.window.audio_waiting() else { return };
+        let rate = self.window.audio_rate;
+        let wanted = (rate / 1000 * FRAME_MS * 5 / 2) as usize;
+        let mut samples = vec![0i32; wanted.saturating_sub(waiting)];
+        for (unit, phase) in self.field.units.iter().zip(&mut self.phases) {
+            let hz = unit.machine.sound.hz(now) as u32;
+            if hz == 0 {
+                *phase = 0;
+                continue;
+            }
+            for sample in &mut samples {
+                *phase = (*phase + hz) % rate;
+                *sample += if *phase < rate / 2 { LOUDNESS } else { -LOUDNESS };
+            }
+        }
+        let samples: Vec<_> = samples.iter().map(|&s| s.clamp(-32767, 32767) as i16).collect();
+        self.window.play(&samples);
+    }
+
+    fn draw(&mut self) {
+        self.scroll_to(self.scroll);
+        draw::draw(&self.window, &self.layout(), &self.field, self.focus);
+    }
+}
+
+fn clock() -> WallClock {
+    let [year, month, day, hour, minute] = sdl::local_time();
+    WallClock {
+        time: Some((hour as u8, minute as u8)),
+        date: Some(Date { year: year as u16, month: month as u8, day: day as u8 }),
+    }
+}
+
+fn run() -> Result<(), String> {
+    let mut args = std::env::args().skip(1);
+    let picture = match args.next().as_deref() {
+        None => None,
+        Some("--picture") => {
+            let file = args.next().ok_or("--picture needs a file name")?;
+            Some((file, args.next().unwrap_or_default()))
+        }
+        Some(other) => return Err(format!("unknown option {other}")),
+    };
+
+    let (w, h) = draw::START_SIZE;
+    let window = Window::open("Peeple Beeper", w, h, draw::SMALLEST)?;
+    // Apart from the C version's saves, which are in the same format.
+    let folder = match picture {
+        Some(_) => None,
+        None => sdl::save_folder("Peeple", "Beeper Rust").map(PathBuf::from),
+    };
+    let mut bench = Bench {
+        window,
+        field: Field::default(),
+        focus: 0,
+        scroll: 0,
+        folder,
+        on_disk: Vec::new(),
+        phases: Vec::new(),
+        drag: None,
+    };
+    (0..3).for_each(|_| bench.add());
+
+    if let Some((file, keys)) = picture {
+        let mut now = sdl::ticks();
+        for key in keys.chars().chain([' ']) {
+            match key {
+                'd' => bench.turn(true),
+                'u' => bench.turn(false),
+                'p' => bench.press(),
+                'b' => bench.field.units[0].machine.push_back(),
+                _ => {}
+            }
+            for _ in 0..20 {
+                now += FRAME_MS;
+                bench.tick(now);
+            }
+        }
+        bench.draw();
+        return std::fs::write(&file, bench.window.picture()).map_err(|e| format!("{file}: {e}"));
+    }
+
+    let mut next = sdl::ticks();
+    loop {
+        while let Some(event) = bench.window.poll() {
+            if event == Event::Quit {
+                return Ok(());
+            }
+            bench.handle(event);
+        }
+        let early = next.wrapping_sub(sdl::ticks()) as i32;
+        if early > 0 {
+            sdl::sleep(early as u32);
+        }
+        let now = sdl::ticks();
+        next = now.wrapping_add(FRAME_MS);
+        bench.tick(now);
+        bench.draw();
+        bench.window.show();
+    }
+}
+
+fn main() -> std::process::ExitCode {
+    match run() {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("{message}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}

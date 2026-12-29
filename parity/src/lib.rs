@@ -1,0 +1,219 @@
+//! The C pagers and these, fed the same things at the same times.
+
+use beeper::gps::Offset;
+use beeper::hal::{Date, Knob, WallClock};
+use beeper::ui::Screen;
+use sim::Field;
+use std::ffi::{c_char, c_int, CString};
+
+mod c {
+    use super::*;
+    extern "C" {
+        pub fn c_start(n: c_int);
+        pub fn c_introduce();
+        pub fn c_place(i: c_int, east: c_int, north: c_int, sky: bool);
+        pub fn c_hold(i: c_int, tilt: c_int, still: bool, heading: c_int);
+        pub fn c_accel(i: c_int, set: bool, x: c_int, y: c_int, z: c_int);
+        pub fn c_knob(i: c_int, event: c_int);
+        pub fn c_back(i: c_int);
+        pub fn c_key(i: c_int, key: *const c_char);
+        pub fn c_tick(i: c_int, now: u32, h: c_int, m: c_int, y: c_int, mo: c_int, d: c_int);
+        pub fn c_display(i: c_int) -> *const u8;
+        pub fn c_saved(i: c_int, len: *mut usize) -> *const u8;
+        pub fn c_load(i: c_int, bytes: *const u8, len: usize);
+        pub fn c_fish(i: c_int, out: *mut c_int);
+        pub fn c_outputs(i: c_int, out: *mut u32);
+    }
+}
+
+/// The C code keeps its pagers in one place, so only one of these can exist at a time.
+pub struct Pair {
+    pub field: Field,
+    pub now: u32,
+    pub clock: WallClock,
+    /// Until when each pager's screen may show the C version's numbers that are not a time.
+    garbled: Vec<u32>,
+    /// What was done, to print when the two differ.
+    pub log: Vec<String>,
+}
+
+impl Pair {
+    pub fn new(places: &[Offset], saved: &[Vec<u8>]) -> Pair {
+        unsafe { c::c_start(places.len() as c_int) };
+        let mut field = Field::default();
+        for (i, &place) in places.iter().enumerate() {
+            let blob = saved.get(i).cloned().unwrap_or_default();
+            unsafe { c::c_load(i as c_int, blob.as_ptr(), blob.len()) };
+            field.add_stranger(&((b'A' + i as u8) as char).to_string(), place, |_| blob);
+        }
+        let clock = WallClock { time: Some((0, 0)), date: None };
+        let mut pair = Pair { field, now: 0, clock, garbled: vec![0; places.len()], log: Vec::new() };
+        (0..places.len()).for_each(|i| pair.place(i, places[i], true));
+        pair
+    }
+
+    pub fn introduce(&mut self) {
+        self.field.introduce_all();
+        unsafe { c::c_introduce() };
+    }
+
+    pub fn place(&mut self, i: usize, place: Offset, sky: bool) {
+        self.log.push(format!("{i} place {} {} {sky}", place.east, place.north));
+        self.field.units[i].place = place;
+        self.field.units[i].sky = sky;
+        unsafe { c::c_place(i as c_int, place.east, place.north, sky) };
+    }
+
+    pub fn hold(&mut self, i: usize, tilt: i32, still: bool, heading: i32) {
+        self.log.push(format!("{i} hold {tilt} {still} {heading}"));
+        let m = &mut self.field.units[i].machine;
+        (m.tilt_deg, m.still, m.heading_deg) = (tilt, still, heading);
+        unsafe { c::c_hold(i as c_int, tilt, still, heading) };
+    }
+
+    pub fn accel(&mut self, i: usize, accel: Option<(i16, i16, i16)>) {
+        self.field.units[i].machine.accel = accel;
+        let (x, y, z) = accel.unwrap_or_default();
+        unsafe { c::c_accel(i as c_int, accel.is_some(), x as c_int, y as c_int, z as c_int) };
+    }
+
+    pub fn knob(&mut self, i: usize, event: Knob) {
+        self.log.push(format!("{i} {event:?}"));
+        self.field.units[i].machine.push_knob(event);
+        let event = match event {
+            Knob::Clockwise => 1,
+            Knob::CounterClockwise => 2,
+            Knob::Press => 3,
+            Knob::Release => 4,
+        };
+        unsafe { c::c_knob(i as c_int, event) };
+    }
+
+    pub fn back(&mut self, i: usize) {
+        self.log.push(format!("{i} back"));
+        self.field.units[i].machine.push_back();
+        unsafe { c::c_back(i as c_int) };
+    }
+
+    /// `None` deletes.
+    pub fn key(&mut self, i: usize, key: Option<char>) {
+        self.log.push(format!("{i} key {key:?}"));
+        let beeper = &mut self.field.units[i].beeper;
+        let name = match key {
+            Some(c) => {
+                beeper.ui.insert(c as u8);
+                c.to_string()
+            }
+            None => {
+                beeper.ui.delete();
+                "Backspace".into()
+            }
+        };
+        let name = CString::new(name).unwrap();
+        unsafe { c::c_key(i as c_int, name.as_ptr()) };
+    }
+
+    /// The phase, which way the fish is from the crosshair, and its weight in tenths of a pound.
+    pub fn fish(&self, i: usize) -> [i32; 4] {
+        let mut out = [0; 4];
+        unsafe { c::c_fish(i as c_int, out.as_mut_ptr()) };
+        out
+    }
+
+    pub fn screen(&self, i: usize) -> Screen {
+        self.field.units[i].beeper.ui.screen()
+    }
+
+    pub fn tick(&mut self, ms: u32) {
+        self.now = self.now.wrapping_add(ms);
+        let (h, m) = self.clock.time.unwrap_or((255, 255));
+        let d = self.clock.date.unwrap_or(Date { year: 0, month: 0, day: 0 });
+        for i in 0..self.field.units.len() {
+            self.field.tick(i, self.now, self.clock);
+            if std::env::var("TRACE").is_ok() {
+                self.log.push(format!("    {i} at {}: {:?}", self.now, self.screen(i)));
+            }
+            unsafe {
+                c::c_tick(
+                    i as c_int, self.now, h as c_int, m as c_int, d.year as c_int, d.month as c_int,
+                    d.day as c_int,
+                )
+            };
+            if self.clock.time.is_none() && self.screen(i) == Screen::Located {
+                // It can still be sliding away after this.
+                self.garbled[i] = self.now + 500;
+            }
+        }
+    }
+
+    /// Panics with both screens if anything a person or a machine could tell apart differs.
+    pub fn check(&self) {
+        for (i, unit) in self.field.units.iter().enumerate() {
+            let m = &unit.machine;
+            let theirs = unsafe { std::slice::from_raw_parts(c::c_display(i as c_int), 1024) };
+            let rows = if self.now < self.garbled[i] { 128 * 6 } else { 1024 };
+            if m.canvas.0[..rows] != theirs[..rows] {
+                self.fail(i, &format!("screens\nRust:\n{}\nC:\n{}", show(&m.canvas.0), show(theirs)));
+            }
+            let mut len = 0;
+            let saved = unsafe { std::slice::from_raw_parts(c::c_saved(i as c_int, &mut len), len) };
+            if m.saved != saved {
+                let at = m.saved.iter().zip(saved).position(|(a, b)| a != b);
+                self.fail(i, &format!(
+                    "saves of {} and {len} bytes, at {at:?}\nRust: {}\nC:    {}",
+                    m.saved.len(),
+                    m.saved.escape_ascii(),
+                    saved.escape_ascii()
+                ));
+            }
+            let mut c_out = [0; 8];
+            unsafe { c::c_outputs(i as c_int, c_out.as_mut_ptr()) };
+            let ours = [
+                m.random_state,
+                m.whisper as u32,
+                m.gps_on as u32,
+                m.lit as u32,
+                m.motor_running() as u32,
+            ];
+            if ours != c_out[..5] {
+                self.fail(i, &format!("random, whisper, gps, light, motor: {ours:?} {c_out:?}"));
+            }
+            if (m.sound.hz(self.now) == 0) != (c_out[6] == 0) {
+                self.fail(i, &format!("sound: {:?} {c_out:?}", m.sound));
+            }
+        }
+    }
+
+    /// Only that they have the same id, which is new when a save could not be read.
+    pub fn check_who(&self) {
+        for (i, unit) in self.field.units.iter().enumerate() {
+            let mut len = 0;
+            let saved = unsafe { std::slice::from_raw_parts(c::c_saved(i as c_int, &mut len), 13) };
+            if unit.machine.saved[5..13] != saved[5..] {
+                self.fail(i, "whether the save was read");
+            }
+        }
+    }
+
+    fn fail(&self, i: usize, what: &str) -> ! {
+        let from = self.log.len().saturating_sub(40);
+        panic!(
+            "pager {i} at {} ms, on {:?}, after {:#?}\ndiffers in {what}",
+            self.now,
+            self.screen(i),
+            &self.log[from..]
+        );
+    }
+}
+
+fn show(bits: &[u8]) -> String {
+    let lit = |x: usize, y: usize| bits[y / 8 * 128 + x] >> (y % 8) & 1 != 0;
+    let mut out = String::new();
+    for y in (0..64).step_by(2) {
+        for x in 0..128 {
+            out.push([' ', '▀', '▄', '█'][lit(x, y) as usize + 2 * lit(x, y + 1) as usize]);
+        }
+        out.push('\n');
+    }
+    out
+}

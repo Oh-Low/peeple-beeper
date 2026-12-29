@@ -1,26 +1,14 @@
 'use strict';
 
 const vscode = require('vscode');
-const fs = require('fs');
 const path = require('path');
-const { parseSprites, findHeader, locate, byteIndex, toPng } = require('./sprites');
+const { parseSprites, locate, byteIndex, toPng } = require('./sprites');
 const { previewHtml, spritesMessage, focusMessage } = require('./preview-html');
 
-const SELECTOR = { pattern: '**/art.c' };
+const SELECTOR = { pattern: '**/core/src/art.rs' };
 const COMMAND = 'peepleArt.showPreview';
 
-const isArt = (uri) => uri && uri.scheme === 'file' && path.basename(uri.fsPath) === 'art.c';
-
-function headerText(headerPath) {
-  if (!headerPath) return '';
-  const open = vscode.workspace.textDocuments.find((d) => d.uri.fsPath === headerPath);
-  if (open) return open.getText();
-  try {
-    return fs.readFileSync(headerPath, 'utf8');
-  } catch {
-    return '';
-  }
-}
+const isArt = (uri) => uri && uri.scheme === 'file' && path.basename(uri.fsPath) === 'art.rs';
 
 function activate(context) {
   const cache = new Map();
@@ -30,11 +18,8 @@ function activate(context) {
   function load(doc) {
     const key = doc.uri.toString();
     const hit = cache.get(key);
-    if (hit && hit.version === doc.version && hit.header === headerText(hit.headerPath)) return hit;
-    const source = doc.getText();
-    const headerPath = findHeader(doc.uri.fsPath, source);
-    const header = headerText(headerPath);
-    const entry = { version: doc.version, headerPath, header, sprites: parseSprites(source, header) };
+    if (hit && hit.version === doc.version) return hit;
+    const entry = { version: doc.version, sprites: parseSprites(doc.getText()) };
     cache.set(key, entry);
     return entry;
   }
@@ -79,14 +64,14 @@ function activate(context) {
     const active = vscode.window.activeTextEditor?.document.uri;
     if (isArt(active)) return active;
     if (preview) return preview.uri;
-    const [found] = await vscode.workspace.findFiles('**/firmware/art/art.c', '**/node_modules/**', 1);
+    const [found] = await vscode.workspace.findFiles('**/core/src/art.rs', '**/node_modules/**', 1);
     return found;
   }
 
   async function showPreview(name) {
     const uri = await sourceUri();
     if (!uri) {
-      vscode.window.showWarningMessage('Open firmware/art/art.c to preview Peeple art.');
+      vscode.window.showWarningMessage('Open core/src/art.rs to preview Peeple art.');
       return;
     }
     const doc = await vscode.workspace.openTextDocument(uri);
@@ -104,16 +89,9 @@ function activate(context) {
       { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
       { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [media] },
     );
-    const { headerPath } = load(doc);
-    const watcher = headerPath ? vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(path.dirname(headerPath), path.basename(headerPath))) : null;
-    const onHeader = () => changed();
-    watcher?.onDidChange(onHeader);
-    watcher?.onDidCreate(onHeader);
-    watcher?.onDidDelete(onHeader);
 
     preview = { uri, doc, panel, focus: { type: 'focus', name: null }, pending: typeof name === 'string' ? name : null };
     panel.onDidDispose(() => {
-      watcher?.dispose();
       if (preview?.panel === panel) preview = null;
     });
     panel.webview.onDidReceiveMessage((msg) => {
@@ -138,8 +116,7 @@ function activate(context) {
   }
 
   let timer;
-  function changed(uri) {
-    if (uri && !isArt(uri) && ![...cache.values()].some((c) => c.headerPath === uri.fsPath)) return;
+  function changed() {
     clearTimeout(timer);
     timer = setTimeout(() => {
       lenses.fire();
@@ -175,7 +152,7 @@ function activate(context) {
     vscode.languages.registerCodeLensProvider(SELECTOR, { provideCodeLenses, onDidChangeCodeLenses: lenses.event }),
     vscode.window.onDidChangeTextEditorSelection((e) => follow(e.textEditor)),
     vscode.workspace.onDidChangeTextDocument((e) => {
-      if (e.contentChanges.length && /\.[ch]$/.test(e.document.uri.fsPath)) changed(e.document.uri);
+      if (e.contentChanges.length && isArt(e.document.uri)) changed();
     }),
     vscode.workspace.onDidCloseTextDocument((doc) => cache.delete(doc.uri.toString())),
   );

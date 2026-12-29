@@ -1,0 +1,377 @@
+//! The Beeple page: pick a mascot, see its stats, and play games with it.
+
+use super::chrome::{self, mark, Time};
+use super::editor::Pressed;
+use super::{menus, Go, Screen, Ui};
+use crate::canvas::{width, wrap, Canvas, Font, Pane, HEIGHT, WIDTH};
+use crate::games::music::Pick;
+use crate::hal::Hal;
+use crate::mascots;
+use crate::sketches;
+use crate::util::{elapsed, text, Name, Text};
+
+const HALF: i32 = WIDTH / 2;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Select,
+    Stats,
+    Games,
+}
+
+impl Tab {
+    const ALL: [Tab; 3] = [Tab::Select, Tab::Stats, Tab::Games];
+
+    fn label(self) -> &'static str {
+        ["Select", "Stats", "Games"][self as usize]
+    }
+
+    /// Where the part under the choice starts.
+    fn body_y(self) -> i32 {
+        [32, 29, 33][self as usize]
+    }
+
+    fn choices(self) -> usize {
+        [mascots::COUNT, SPANS.len(), GAMES.len()][self as usize]
+    }
+}
+
+static SPANS: [&str; 2] = ["Today", "All time"];
+const TODAY: usize = 0;
+
+/// Each with where its label goes.
+static GAMES: [(&str, i32); 3] = [("Fishing", 21), ("Farming", 19), ("Music", 23)];
+const FISHING: usize = 0;
+const FARMING: usize = 1;
+
+struct Turn {
+    from: usize,
+    dir: i32,
+    at: u32,
+}
+
+pub struct BeeplePage {
+    tab: usize,
+    /// The knob changes what is in the tab and not which tab it is.
+    inside: bool,
+    span: usize,
+    game: usize,
+    turn: Option<Turn>,
+}
+
+impl BeeplePage {
+    pub const fn new() -> Self {
+        BeeplePage { tab: 0, inside: false, span: TODAY, game: FISHING, turn: None }
+    }
+
+    fn tab(&self) -> Tab {
+        Tab::ALL[self.tab]
+    }
+
+    fn turning(&self, now: u32) -> Option<&Turn> {
+        self.turn.as_ref().filter(|t| elapsed(now, t.at) < super::SLIDE_MS)
+    }
+}
+
+impl Ui {
+    pub(super) fn open_beeple(&mut self) {
+        self.screen = Screen::Beeple;
+        self.beeple.tab = 0;
+        self.beeple.inside = false;
+        self.beeple.turn = None;
+    }
+
+    fn choice(&mut self) -> &mut usize {
+        match self.beeple.tab() {
+            Tab::Select => &mut self.mascot,
+            Tab::Stats => &mut self.beeple.span,
+            Tab::Games => &mut self.beeple.game,
+        }
+    }
+
+    pub(super) fn turn_beeple(&mut self, now: u32, dir: i32) {
+        if self.fishing.playing() {
+            return;
+        }
+        if self.farming.playing() {
+            return self.farming.turn(dir);
+        }
+        if self.music.open {
+            return self.music.turn(dir);
+        }
+        if self.beeple.turning(now).is_some() {
+            return;
+        }
+        let (at, n) = if self.beeple.inside {
+            let n = self.beeple.tab().choices();
+            (self.choice(), n)
+        } else {
+            (&mut self.beeple.tab, Tab::ALL.len())
+        };
+        let from = *at;
+        *at = (from as i32 + dir).rem_euclid(n as i32) as usize;
+        self.beeple.turn = Some(Turn { from, dir, at: now });
+    }
+
+    pub(super) fn press_beeple(&mut self, hal: &mut dyn Hal) -> Go {
+        let now = hal.now();
+        if self.music.open {
+            match self.music.picked() {
+                Some(Pick::Save) => {
+                    self.screen = Screen::NameSong;
+                    self.editor.open("", 15, false);
+                }
+                Some(Pick::Load) => self.go(Screen::PickSong, 0),
+                _ => {
+                    self.music.press(hal);
+                    return Go::Stay;
+                }
+            }
+            self.music.quiet(hal);
+            return Go::In;
+        }
+        if self.fishing.playing() {
+            self.fishing.press(hal);
+        } else if self.farming.playing() {
+            self.farming.press(now);
+        } else if self.beeple.turning(now).is_some() {
+        } else if !self.beeple.inside {
+            self.beeple.inside = true;
+        } else if self.beeple.tab() == Tab::Games {
+            match self.beeple.game {
+                FISHING => self.fishing.start(hal),
+                FARMING => self.farming.start(now),
+                _ => self.music.start(now),
+            }
+        }
+        Go::Stay
+    }
+
+    pub(super) fn back_beeple(&mut self, hal: &mut dyn Hal) {
+        if self.music.open {
+            self.music.back(hal);
+        } else if self.fishing.playing() || self.farming.playing() {
+            self.stop_games(hal);
+        } else {
+            self.beeple.turn = None;
+            if !core::mem::take(&mut self.beeple.inside) {
+                self.go(Screen::Menu, menus::BEEPLE);
+            }
+        }
+    }
+
+    pub(super) fn stop_games(&mut self, hal: &mut dyn Hal) {
+        if self.music.open {
+            self.music.stop(hal);
+        }
+        if self.fishing.playing() {
+            self.fishing.stop(hal);
+        }
+        if self.farming.playing() {
+            self.farming.stop(hal);
+        }
+    }
+
+    /// Whether tipping the pager steers something.
+    pub fn is_tilt_steered(&self) -> bool {
+        self.fishing.fighting()
+    }
+
+    pub(super) fn tick_games(&mut self, hal: &mut dyn Hal) {
+        // A notice ends a game.
+        if self.screen != Screen::Beeple {
+            self.fishing.dismiss();
+            self.farming.dismiss();
+            return;
+        }
+        self.fishing.tick(hal);
+        self.farming.tick(hal);
+        // Tipping is not a touch, and a flight can go a while without one.
+        if self.fishing.fighting() || self.farming.flying() {
+            self.light.hold(hal.now());
+        }
+    }
+
+    pub(super) fn tick_music(&mut self, hal: &mut dyn Hal) {
+        match self.screen {
+            Screen::Beeple => self.music.tick(hal),
+            Screen::NameSong | Screen::PickSong => {}
+            // Under a notice it stops sounding but stays open.
+            _ if self.held.is_some() => {}
+            _ => self.music.open = false,
+        }
+    }
+
+    // --- Songs ---
+
+    pub(super) fn back_to_music(&mut self, now: u32) {
+        self.screen = Screen::Beeple;
+        self.music.resume(now);
+    }
+
+    pub(super) fn press_name_song(&mut self, now: u32) -> Go {
+        if self.editor.press() != Pressed::Done {
+            return Go::Stay;
+        }
+        let name = Name::new(self.editor.text());
+        if !name.is_empty() {
+            self.songs.save(self.music.song(name));
+        }
+        self.back_to_music(now);
+        Go::Out
+    }
+
+    pub(super) fn press_song(&mut self, now: u32) -> Go {
+        let Some(song) = self.songs.get(self.sel) else { return Go::Stay };
+        self.music.play(song, now);
+        self.screen = Screen::Beeple;
+        Go::Out
+    }
+
+    pub(super) fn draw_songs(&self, c: &mut Canvas, time: Time) {
+        chrome::page(c, "Pick song!", time);
+        if self.songs.is_empty() {
+            c.small(2, chrome::LIST_Y, "no songs");
+        }
+        chrome::list(c, self.songs.len(), self.sel, chrome::LIST_ROWS, |c, i, y| {
+            c.small(2, y, self.songs[i].name)
+        });
+    }
+
+    // --- Drawing ---
+
+    pub(super) fn draw_beeple(&self, c: &mut Canvas, time: Time, now: u32) {
+        if self.music.open {
+            return self.music.draw(c);
+        }
+        if self.fishing.playing() {
+            return self.fishing.draw(c, now);
+        }
+        if self.farming.playing() {
+            return self.farming.draw(c);
+        }
+
+        let page = &self.beeple;
+        let tab = page.tab();
+        let turn = page.turning(now);
+        let slide = |c: &mut Canvas, x, y, draw: &dyn Fn(&mut Canvas, bool)| {
+            let Some(turn) = turn else { return draw(c, true) };
+            let (mut from, mut to) = (Canvas::new(), Canvas::new());
+            draw(&mut from, false);
+            draw(&mut to, true);
+            let shift = elapsed(now, turn.at) as i32 * HALF / super::SLIDE_MS as i32;
+            let pane = Pane { x, y, w: HALF, h: HEIGHT - y };
+            c.slide_pane(&pane, &from, &to, shift * turn.dir);
+        };
+        // Only the part that is changing slides. `new` is which of the two to draw.
+        let before = |new: bool, now: usize| match turn {
+            Some(turn) if !new => turn.from,
+            _ => now,
+        };
+
+        if page.inside && tab == Tab::Select {
+            slide(c, HALF, 0, &|c, new| menus::draw_mascot(c, before(new, self.mascot)));
+        } else {
+            menus::draw_mascot(c, self.mascot);
+        }
+        chrome::title_and_time(c, "BEEPLE", time);
+        draw_label(c, 13, tab.label(), !page.inside);
+
+        if page.inside {
+            self.draw_choice(c, tab, true);
+            let chosen = match tab {
+                Tab::Select => self.mascot,
+                Tab::Stats => page.span,
+                Tab::Games => page.game,
+            };
+            slide(c, 0, tab.body_y(), &|c, new| self.draw_body(c, tab, before(new, chosen)));
+        } else {
+            slide(c, 0, 21, &|c, new| {
+                let tab = Tab::ALL[before(new, page.tab)];
+                self.draw_choice(c, tab, false);
+                self.draw_body(c, tab, if tab == Tab::Stats { page.span } else { page.game });
+            });
+        }
+    }
+
+    fn draw_choice(&self, c: &mut Canvas, tab: Tab, marked: bool) {
+        match tab {
+            Tab::Select => draw_label(c, 22, mascots::ALL[self.mascot].name, marked),
+            Tab::Stats => draw_label(c, 22, SPANS[self.beeple.span], marked),
+            Tab::Games => {
+                let (label, x) = GAMES[self.beeple.game];
+                c.small(x, 21, label);
+                if marked {
+                    mark(c, x, 21, label);
+                }
+            }
+        }
+    }
+
+    fn draw_body(&self, c: &mut Canvas, tab: Tab, choice: usize) {
+        match tab {
+            Tab::Select => draw_flavor(c),
+            Tab::Stats => self.draw_stats(c, choice == TODAY),
+            Tab::Games => match choice {
+                FISHING => c.rows(9, 33, &sketches::FISHING),
+                FARMING => c.rows(2, 35, &sketches::FARM),
+                _ => c.rows(23, 34, &sketches::MUSIC),
+            },
+        }
+    }
+
+    /// Only the steps are real. The rest are stand-ins until those things are counted.
+    fn draw_stats(&self, c: &mut Canvas, today: bool) {
+        let live = &self.steps.live;
+        let steps = if today { live.today } else { live.ever }[self.mascot];
+        let stand_in = |zero, some| if today { zero } else { some };
+
+        c.rows(3, 30, &sketches::BATTERY);
+        c.small(14, 29, steps_text(steps));
+        c.rows(34, 29, &sketches::SPARK);
+        c.small(46, 29, stand_in("0", "87"));
+        c.rows(2, 38, &sketches::HEART);
+        c.rows(14, 38, if today { &sketches::BAR_EMPTY } else { &sketches::BAR_FULL });
+        c.rows(34, 37, &sketches::BOLT);
+        c.small(46, 38, stand_in("0 s", "45 s"));
+        c.rows(2, 47, &sketches::MAIL);
+        c.small(14, 47, stand_in("0", "781"));
+        c.rows(34, 47, &sketches::FIGURE);
+        c.small(46, 48, stand_in("0 kg", "14 kg"));
+        c.rows(2, 56, &sketches::CLOCK);
+        c.small(14, 56, stand_in("0 hr", "42 hr"));
+        (29..62).step_by(2).for_each(|y| c.set(34, y));
+    }
+}
+
+/// Centered in the left half.
+fn draw_label(c: &mut Canvas, y: i32, label: &str, marked: bool) {
+    let x = ((HALF - width(label)) / 2).max(6);
+    c.small(x, y, label);
+    if marked {
+        mark(c, x, y, label);
+    }
+}
+
+/// Stands in until each mascot has words of its own.
+fn draw_flavor(c: &mut Canvas) {
+    const WORDS: &str = "Lorem ipsum dolor sit amet, consectetur adipiscing elit.";
+    let mut lines: [&[u8]; 4] = [b""; 4];
+    let n = wrap(WORDS.as_bytes(), 58, &mut lines);
+    for (line, y) in lines[..n].iter().zip((32..).step_by(8)) {
+        c.text(Font::Small, 3, y, line);
+    }
+}
+
+/// At most five characters.
+fn steps_text(n: u32) -> Text<40> {
+    let short = |unit: u32, letter| text!("{}.{}{letter}", n / unit, n % unit / (unit / 10));
+    match n {
+        0..=9_999 => text!("{n}"),
+        10_000..=99_999 => short(1_000, 'k'),
+        100_000..=999_999 => text!("{}k", n / 1_000),
+        1_000_000..=9_999_999 => short(1_000_000, 'm'),
+        10_000_000..=999_999_999 => text!("{}m", n / 1_000_000),
+        _ => short(1_000_000_000, 'b'),
+    }
+}

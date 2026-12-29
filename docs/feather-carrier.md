@@ -1,6 +1,6 @@
 # Feather carrier
 
-Schematic: `hardware/feather-carrier/beeper.kicad_sch`. This is the breadboard made into a board. It is not the ESP32 layout in `hardware/esp32/`. The Feather image is `hal/feather` (`make feather`).
+Schematic: `hardware/feather-carrier/beeper.kicad_sch`. This is the breadboard made into a board. It is not the ESP32 layout in `hardware/esp32/`. The Feather image is `make feather`.
 
 Rev A keeps the Feather, the Waveshare radio, the BuyDisplay glass, and the Ultimate GPS as modules. The compass is the bare LSM303AGRTR.
 
