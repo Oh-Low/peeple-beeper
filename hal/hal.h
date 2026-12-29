@@ -21,6 +21,32 @@ typedef enum {
   ENC_RELEASE,
 } encoder_event_t;
 
+/* Lowest pitch first. Firmware names these. The HAL chooses the frequency. */
+typedef enum {
+  NOTE_F6 = 0,
+  NOTE_G6,
+  NOTE_A6,
+  NOTE_BB6,
+  NOTE_B6,
+  NOTE_C7,
+  NOTE_D7,
+  NOTE_EB7,
+  NOTE_E7,
+  NOTE_F7,
+  NOTE_FS7,
+  NOTE_G7,
+  NOTE_AB7,
+  NOTE_A7,
+  NOTE_BB7,
+  NOTE_B7,
+  NOTE_C8,
+  NOTE_CS8,
+  NOTE_D8,
+  NOTE_E8,
+  NOTE_FS8,
+  NOTE_COUNT
+} note_t;
+
 /* from/body are NUL-terminated. Max payload is PAGE_FROM_MAX / PAGE_BODY_MAX. */
 typedef struct {
   char from[16];
@@ -103,6 +129,9 @@ typedef struct hal {
   bool (*battery)(void *ctx, battery_t *out);
   void (*vibe)(void *ctx, uint16_t ms);
   void (*beep)(void *ctx, uint16_t ms);
+  void (*tone)(void *ctx, note_t note, uint16_t ms);
+  /* Sweep from one note to the next across slide_ms, then hold to for the rest of ms. */
+  void (*glide)(void *ctx, note_t from, note_t to, uint16_t slide_ms, uint16_t ms);
   bool (*gps_fix)(void *ctx, gps_fix_t *out);
   void (*gps_power)(void *ctx, bool on);
   bool (*heading)(void *ctx, heading_sample_t *out);

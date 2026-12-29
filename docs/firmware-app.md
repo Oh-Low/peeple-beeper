@@ -188,11 +188,11 @@ Not persisted: pair session, page-radio TX/retry RAM, seen/relay caches, current
 
 On a new page (`screen_on_page`):
 
-- `hal->vibe(hal->ctx, 250)` and `hal->beep(hal->ctx, 80)`
+- `hal->vibe(hal->ctx, 250)` and `hal->tone(hal->ctx, NOTE_B7, 80)`
 - `alert` copy of the page, `flash_start` / `FLASH_MS` (400) for a full-buffer invert
 - Screen becomes `alert` unless you are on the leftover `sending` screen (then the page is still stored and the flash is armed, but the sending drawer stays)
 
-Settings **VIBE TEST** pulses the motor a quarter second on and a quarter second off while Settings is open. **BEEP TEST** holds `beep(65535)` while the test is armed and Settings is open. Pressing BACK or NAME, or leaving Settings, stops both (`vibe(0)`, `beep(0)`).
+Settings **VIBE TEST** pulses the motor a quarter second on and a quarter second off while Settings is open. **BEEP TEST** holds `tone(NOTE_B7, 65535)` while the test is armed and Settings is open. Pressing BACK or NAME, or leaving Settings, stops both (`vibe(0)`, `tone(NOTE_B7, 0)`).
 
 ---
 

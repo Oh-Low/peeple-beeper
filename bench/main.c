@@ -5,6 +5,7 @@
 #include "font.h"
 #include "gps.h"
 #include "emu_hal.h"
+#include "pitch.h"
 #include "locate.h"
 #include "seed.h"
 #include "util.h"
@@ -75,6 +76,82 @@ static bool g_lcd_click;
 static float g_drag_acc;
 
 static uint32_t emu_now_ms(void) { return SDL_GetTicks() - g_t0; }
+
+#define TONE_RATE 44100
+#define TONE_AMP 5000
+
+typedef struct {
+  uint16_t hz;
+  uint32_t phase;
+} tone_voice_t;
+
+static tone_voice_t g_voices[MAX_RADIOS];
+static int g_voice_n;
+static int g_tone_rate = TONE_RATE;
+static SDL_AudioDeviceID g_audio;
+
+static void audio_cb(void *userdata, Uint8 *stream, int len) {
+  int16_t *out = (int16_t *)stream;
+  int n = len / (int)sizeof(int16_t);
+  (void)userdata;
+  for (int i = 0; i < n; i++) {
+    int mix = 0;
+    for (int v = 0; v < g_voice_n; v++) {
+      uint16_t hz = g_voices[v].hz;
+      if (!hz) continue;
+      g_voices[v].phase += hz;
+      while (g_voices[v].phase >= (uint32_t)g_tone_rate) g_voices[v].phase -= (uint32_t)g_tone_rate;
+      mix += g_voices[v].phase < (uint32_t)g_tone_rate / 2 ? TONE_AMP : -TONE_AMP;
+    }
+    if (mix > 32767) mix = 32767;
+    if (mix < -32767) mix = -32767;
+    out[i] = (int16_t)mix;
+  }
+}
+
+static void audio_open(void) {
+  SDL_AudioSpec want;
+  SDL_AudioSpec have;
+  memset(&want, 0, sizeof want);
+  want.freq = TONE_RATE;
+  want.format = AUDIO_S16SYS;
+  want.channels = 1;
+  want.samples = 512;
+  want.callback = audio_cb;
+  if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return;
+  g_audio = SDL_OpenAudioDevice(NULL, 0, &want, &have, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
+  if (!g_audio) return;
+  g_tone_rate = have.freq > 0 ? have.freq : TONE_RATE;
+  SDL_PauseAudioDevice(g_audio, 0);
+}
+
+static void audio_sync(void) {
+  uint32_t now;
+  if (!g_audio) return;
+  now = emu_now_ms();
+  SDL_LockAudioDevice(g_audio);
+  g_voice_n = g_n;
+  for (int i = 0; i < MAX_RADIOS; i++) {
+    uint16_t hz = 0;
+    if (i < g_n) {
+      emu_hal_t *r = &g_radios[i].ram;
+      if (r->tone_hz && (int32_t)(r->tone_until - now) > 0) {
+        uint32_t into = now - r->glide_at;
+        hz = r->glide_ms ? hal_glide_hz(r->glide_from_hz, r->glide_to_hz, into, r->glide_ms) : r->tone_hz;
+      }
+    }
+    if (i < g_n && g_radios[i].ram.tone_attack && hz != g_voices[i].hz) g_voices[i].phase = 0;
+    if (i < g_n) g_radios[i].ram.tone_attack = false;
+    g_voices[i].hz = hz;
+  }
+  SDL_UnlockAudioDevice(g_audio);
+}
+
+static void audio_close(void) {
+  if (!g_audio) return;
+  SDL_CloseAudioDevice(g_audio);
+  g_audio = 0;
+}
 
 static uint32_t hash_bytes(const uint8_t *p, size_t n) {
   uint32_t h = 2166136261u;
@@ -228,6 +305,7 @@ static void tick_all(void) {
     beeper_tick(&g_radios[i].beeper, &g_radios[i].hal);
     nvm_save_file(&g_radios[i]);
   }
+  audio_sync();
 }
 
 static rect_i lcd_rect(int i) {
@@ -695,6 +773,7 @@ int main(int argc, char *argv[]) {
   if (!ensure_text()) {
     return fail("Tiny5-Regular.ttf is missing. Rebuild so it sits next to the executable.");
   }
+  audio_open();
   SDL_StartTextInput();
   SDL_RaiseWindow(g_window);
 
@@ -720,6 +799,7 @@ int main(int argc, char *argv[]) {
   }
 
   text_close();
+  audio_close();
   SDL_DestroyTexture(g_lcd);
   SDL_DestroyRenderer(g_renderer);
   SDL_DestroyWindow(g_window);

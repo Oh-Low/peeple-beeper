@@ -67,6 +67,7 @@ typedef struct {
   uint8_t src_id[NODE_ID_LEN];
   uint8_t nonce[PAGE_NONCE_LEN];
   uint8_t hop_ttl;
+  int8_t rssi;
   uint8_t mac[MAC_LEN];
 } page_ack_payload_t;
 

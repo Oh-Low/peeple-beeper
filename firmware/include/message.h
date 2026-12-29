@@ -49,6 +49,7 @@ void message_init(message_session_t *session);
 void message_reset(message_session_t *session);
 bool message_busy(const message_session_t *session);
 message_status_t message_status(const message_session_t *session);
+bool message_ack_rssi(const message_session_t *session, int8_t *out);
 void message_clear_status(message_session_t *session);
 int message_outbox_attempts(const message_session_t *session);
 int message_outbox_budget(const message_session_t *session);

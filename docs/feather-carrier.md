@@ -16,7 +16,7 @@ Backlight polarity matches the firmware. LCD_BL high, including the internal pul
 
 R3 keeps the motor off while A5 floats. Firmware holds A5 low and drives it high for a vibe.
 
-BEEP is Feather D2, which is also NFC2. Firmware toggles D2 at 4 kHz.
+BEEP is Feather D2, which is also NFC2. Firmware plays named notes on D2. Beep is B7.
 
 LSM303AGR addresses are fixed. R5 and R6 hold CS_XL and CS_MAG high, which is what puts the accelerometer at 0x19 and the magnetometer at 0x1E. C1 is the datasheet 220 nF. R7 and R8 replace the pull-ups that were on the breakout.
 

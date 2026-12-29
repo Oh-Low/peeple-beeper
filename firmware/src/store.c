@@ -11,7 +11,7 @@
 #define MAGIC1 0x42
 #define MAGIC2 0x30
 #define MAGIC3 0x31
-#define STORE_VERSION 14
+#define STORE_VERSION 15
 #define STATUS_SENDING 0
 #define STATUS_SENT 1
 #define STATUS_FAILED 2
@@ -215,6 +215,19 @@ static size_t encode_slice(beeper_t *b, const inbox_row_t *inbox, int inbox_n,
   if (!w_u16(&w, b->screen.steps_day_year_saved)) return (size_t)-1;
   if (!w_u8(&w, b->screen.steps_day_month_saved)) return (size_t)-1;
   if (!w_u8(&w, b->screen.steps_day_mday_saved)) return (size_t)-1;
+
+  int song_n = b->screen.songs.n;
+  if (song_n < 0) song_n = 0;
+  if (song_n > SONG_MAX) song_n = SONG_MAX;
+  if (!w_u8(&w, (uint8_t)song_n)) return (size_t)-1;
+  for (int i = 0; i < song_n; i++) {
+    const song_t *song = &b->screen.songs.rows[i];
+    if (!w_str(&w, song->name, SONG_NAME_MAX)) return (size_t)-1;
+    if (!w_u8(&w, song->bpm) || !w_u8(&w, song->key) || !w_u8(&w, song->slide)) return (size_t)-1;
+    for (int col = 0; col < MUSIC_COLS; col++) {
+      if (!w_u16(&w, song->steps[col])) return (size_t)-1;
+    }
+  }
   return w.o;
 }
 
@@ -373,6 +386,23 @@ bool store_apply(beeper_t *b, const uint8_t *bytes, size_t len) {
     steps_day_month = r_u8(&r);
     steps_day_mday = r_u8(&r);
   }
+  song_book_t songs;
+  memset(&songs, 0, sizeof songs);
+  if (ver >= 15) {
+    uint8_t n_songs = r_u8(&r);
+    if (n_songs > SONG_MAX) r.ok = false;
+    else {
+      songs.n = n_songs;
+      for (uint8_t i = 0; i < n_songs; i++) {
+        song_t *song = &songs.rows[i];
+        r_str(&r, song->name, sizeof song->name, SONG_NAME_MAX);
+        song->bpm = r_u8(&r);
+        song->key = r_u8(&r);
+        song->slide = r_u8(&r);
+        for (int col = 0; col < MUSIC_COLS; col++) song->steps[col] = r_u16(&r);
+      }
+    }
+  }
 
   if (!r.ok || r.o != r.len) return false;
 
@@ -421,6 +451,7 @@ bool store_apply(beeper_t *b, const uint8_t *bytes, size_t len) {
   b->screen.steps_day_month_saved = steps_day_month;
   b->screen.steps_day_mday_saved = steps_day_mday;
   b->screen.steps_holding = false;
+  b->screen.songs = songs;
   screen_set_beeple(&b->screen, beeple);
   return true;
 }

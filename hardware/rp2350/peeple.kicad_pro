@@ -615,7 +615,7 @@
       "netlist": "",
       "plot": "",
       "specctra_dsn": "",
-      "step": "",
+      "step": "peeple.step",
       "vrml": ""
     },
     "page_layout_descr_file": ""

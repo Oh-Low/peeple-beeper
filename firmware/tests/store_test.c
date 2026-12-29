@@ -81,6 +81,11 @@ static void test_roundtrip(void) {
   c.beeple = 2;
   CHECK(contacts_upsert(&a.contacts, &c), "upsert");
   CHECK(canned_add(&a.screen.canned, "See you"), "canned");
+  a.screen.music.bpm = 90;
+  a.screen.music.key = MUSIC_KEY_AM;
+  a.screen.music.slide = MUSIC_SLIDE_SHORT;
+  a.screen.music.steps[3] = 4;
+  CHECK(song_book_save(&a.screen.songs, &a.screen.music, "Rain"), "song");
 
   inbox_row_t *in = &a.screen.inbox[a.screen.inbox_n++];
   memset(in, 0, sizeof *in);
@@ -152,6 +157,12 @@ static void test_roundtrip(void) {
   hex_of(key, SESSION_KEY_LEN, k1, sizeof k1);
   CHECK(strcmp(k0, k1) == 0, "session key");
   CHECK(strcmp(b.screen.canned.saved[0], "See you") == 0, "canned");
+  CHECK_EQ(b.screen.songs.n, 1, "one song");
+  CHECK(strcmp(b.screen.songs.rows[0].name, "Rain") == 0, "song name");
+  CHECK_EQ(b.screen.songs.rows[0].bpm, 90, "song tempo");
+  CHECK_EQ(b.screen.songs.rows[0].key, MUSIC_KEY_AM, "song key");
+  CHECK_EQ(b.screen.songs.rows[0].slide, MUSIC_SLIDE_SHORT, "song slide");
+  CHECK_EQ(b.screen.songs.rows[0].steps[3], 4, "song notes");
   CHECK_EQ(b.screen.inbox_n, 1, "inbox");
   CHECK(strcmp(b.screen.inbox[0].body, "hi") == 0, "inbox body");
   CHECK_EQ(b.screen.inbox[0].received_hh, 14, "inbox hour");

@@ -745,6 +745,344 @@ static void test_fishing(void) {
   pass("fishing");
 }
 
+static void turn(emu_hal_t *ram, screen_t *screen, const hal_t *hal, encoder_event_t ev, int n) {
+  for (int i = 0; i < n; i++) {
+    emu_hal_push_encoder(ram, ev);
+    screen_input(screen, hal);
+  }
+}
+
+static void test_music(void) {
+  beeper_t b;
+  emu_hal_t ram;
+  hal_t hal;
+  page_t page;
+  beeper_init(&b);
+  emu_hal_init(&ram, &hal);
+  ram.now_ms = 10000;
+
+  b.screen.mode = SCREEN_BEEPLE;
+  b.screen.beeple_page = 2;
+  b.screen.beeple_focus = 1;
+  b.screen.beeple_game = 1;
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(!b.screen.music.open, "farming does not open the sequencer");
+
+  b.screen.beeple_game = 2;
+  screen_render(&b.screen, &hal);
+  CHECK(pixel(ram.display, 23, 34), "the music card shows the notes");
+
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.music.open && b.screen.music.row == 0 && b.screen.music.col == 0,
+        "clicking Music opens the roll at the top left");
+  screen_render(&b.screen, &hal);
+  CHECK(pixel(ram.display, 11, 3) && !pixel(ram.display, 12, 7), "Write a song! sits in the slanted block");
+  CHECK(pixel(ram.display, 43, 14) && pixel(ram.display, 123, 59), "the piano roll grid is on the right");
+  CHECK(pixel(ram.display, 63, 16) && pixel(ram.display, 48, 15) && !pixel(ram.display, 48, 16),
+        "bar lines run through the cell and beat lines only tick the rules");
+  CHECK(pixel(ram.display, 44, 15) && !pixel(ram.display, 44, 20), "the cursor starts in the top-left cell");
+  CHECK(pixel(ram.display, 45, 60), "the playhead marks the first beat");
+
+  turn(&ram, &b.screen, &hal, ENC_CW, 9);
+  CHECK(b.screen.music.row == 0 && b.screen.music.col == 1 && b.screen.beeple_game == 2,
+        "nine turns move down the pitches and into the next beat");
+  turn(&ram, &b.screen, &hal, ENC_CCW, 9);
+  CHECK(b.screen.music.row == 0 && b.screen.music.col == 0, "turning back lands on the top left");
+
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK((b.screen.music.steps[0] & 1u) && b.screen.music.col == 1 && b.screen.music.row == 0,
+        "a click fills the cell and steps to the next beat");
+  CHECK(ram.tone_note == NOTE_D8 && ram.tone_hz == 4699 && ram.beep_ms == 120,
+        "placing the top note auditions D8");
+  screen_render(&b.screen, &hal);
+  CHECK(pixel(ram.display, 45, 16) && pixel(ram.display, 46, 17) && !pixel(ram.display, 44, 15),
+        "the filled cell is a square");
+  CHECK(pixel(ram.display, 49, 15), "the cursor is on the next beat");
+
+  turn(&ram, &b.screen, &hal, ENC_CCW, 9);
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.music.steps[0] == 0 && b.screen.music.col == 1, "a click on a filled cell clears it");
+
+  b.screen.music.row = 0;
+  b.screen.music.col = 0;
+  turn(&ram, &b.screen, &hal, ENC_CCW, 1);
+  CHECK(b.screen.music.row == 8 && b.screen.music.col == 15,
+        "turning up from the top left wraps to the bottom of the last beat");
+  turn(&ram, &b.screen, &hal, ENC_CW, 1);
+  CHECK(b.screen.music.row == 0 && b.screen.music.col == 0, "turning down from the last cell wraps to the top left");
+
+  turn(&ram, &b.screen, &hal, ENC_CW, 8);
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK((b.screen.music.steps[0] & (1u << 8)) && ram.tone_note == NOTE_C7 && ram.tone_hz == 2093,
+        "the bottom row is C7");
+
+  screen_poll_music(&b.screen, &hal);
+  CHECK(b.screen.music.play_col == 0 && ram.tone_note == NOTE_C7 && ram.tone_hz == 2093 &&
+            ram.beep_ms == 710,
+        "the loop plays the first beat");
+  ram.now_ms += 749;
+  screen_poll_music(&b.screen, &hal);
+  CHECK(b.screen.music.play_col == 0 && ram.beep_ms == 710, "the beat holds for 750 ms");
+  ram.now_ms += 1;
+  beeper_tick(&b, &hal);
+  CHECK(b.screen.music.play_col == 1 && ram.beep_ms == 0, "the next beat is a rest");
+
+  emu_hal_push_back(&ram);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.music.open && b.screen.music.row == 8 && b.screen.music.col == 0 &&
+            (b.screen.music.steps[0] & (1u << 8)),
+        "back steps to the previous beat");
+
+  emu_hal_push_back(&ram);
+  screen_input(&b.screen, &hal);
+  screen_render(&b.screen, &hal);
+  CHECK(b.screen.music.open && b.screen.music.picking && b.screen.music.pick == MUSIC_PICK_PLAY &&
+            !b.screen.music.paused,
+        "back on the first beat highlights Pause");
+  CHECK(pixel(ram.display, 106, 3) && pixel(ram.display, 107, 8) && !pixel(ram.display, 44, 55),
+        "Pause is marked at the top right and the roll cursor is hidden");
+
+  {
+    uint8_t held = b.screen.music.play_col;
+    emu_hal_push_encoder(&ram, ENC_PRESS);
+    screen_input(&b.screen, &hal);
+    screen_render(&b.screen, &hal);
+    CHECK(b.screen.music.paused && b.screen.music.play_col == held && ram.beep_ms == 0 &&
+              !pixel(ram.display, 107, 8),
+          "Pause stops the playhead and the label says Sing");
+    ram.now_ms += 5000;
+    screen_poll_music(&b.screen, &hal);
+    CHECK(b.screen.music.paused && b.screen.music.play_col == held && ram.beep_ms == 0,
+          "a paused playhead stays put");
+    emu_hal_push_encoder(&ram, ENC_PRESS);
+    screen_input(&b.screen, &hal);
+    screen_render(&b.screen, &hal);
+    CHECK(!b.screen.music.paused && pixel(ram.display, 107, 8), "Sing starts the playhead and the label says Pause");
+    screen_poll_music(&b.screen, &hal);
+    CHECK(b.screen.music.play_col == held, "resume plays the beat the playhead was on");
+    ram.now_ms = b.screen.music.play_at;
+    screen_poll_music(&b.screen, &hal);
+    CHECK(b.screen.music.play_col == (uint8_t)((held + 1) % 16), "the playhead moves again");
+  }
+
+  turn(&ram, &b.screen, &hal, ENC_CCW, 1);
+  CHECK(b.screen.music.pick == MUSIC_PICK_LOAD, "turning up from Pause wraps to Load");
+  turn(&ram, &b.screen, &hal, ENC_CW, 3);
+  CHECK(b.screen.music.pick == MUSIC_PICK_SLIDE && b.screen.music.slide == MUSIC_SLIDE_OFF,
+        "Slide sits under Edit");
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.music.slide == MUSIC_SLIDE_SHORT, "a click selects a short slide");
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.music.slide == MUSIC_SLIDE_LONG, "the next click selects a long slide");
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.music.slide == MUSIC_SLIDE_OFF, "the next click turns the slide off");
+  turn(&ram, &b.screen, &hal, ENC_CW, 1);
+  CHECK(b.screen.music.pick == MUSIC_PICK_BPM, "turning down reaches BPM");
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.music.bpm == 90 && b.screen.music.picking, "a click raises the tempo by 10");
+  turn(&ram, &b.screen, &hal, ENC_CW, 1);
+  screen_render(&b.screen, &hal);
+  CHECK(pixel(ram.display, 22, 35), "the label shows 90");
+  turn(&ram, &b.screen, &hal, ENC_CCW, 1);
+  for (int bpm = 100; bpm <= 140; bpm += 10) {
+    emu_hal_push_encoder(&ram, ENC_PRESS);
+    screen_input(&b.screen, &hal);
+    CHECK(b.screen.music.bpm == bpm, "tempo keeps stepping by 10");
+  }
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.music.bpm == 80, "140 wraps to 80");
+
+  turn(&ram, &b.screen, &hal, ENC_CW, 1);
+  {
+    static const uint8_t keys[] = {MUSIC_KEY_C,  MUSIC_KEY_AM, MUSIC_KEY_G,    MUSIC_KEY_D,
+                                   MUSIC_KEY_EM, MUSIC_KEY_F,  MUSIC_KEY_FLYD, MUSIC_KEY_CM};
+    for (int i = 0; i < 8; i++) {
+      emu_hal_push_encoder(&ram, ENC_PRESS);
+      screen_input(&b.screen, &hal);
+      CHECK(b.screen.music.picking && b.screen.music.pick == MUSIC_PICK_KEY &&
+                b.screen.music.key == keys[i],
+            "Key steps through the eight keys and wraps");
+    }
+  }
+  for (int i = 0; i < 7; i++) {
+    emu_hal_push_encoder(&ram, ENC_PRESS);
+    screen_input(&b.screen, &hal);
+  }
+  CHECK(b.screen.music.key == MUSIC_KEY_FLYD, "the list lands on F Lydian");
+  turn(&ram, &b.screen, &hal, ENC_CCW, 3);
+  screen_render(&b.screen, &hal);
+  CHECK(b.screen.music.pick == MUSIC_PICK_EDIT && pixel(ram.display, 2, 14), "Edit is the top label");
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(!b.screen.music.picking && b.screen.music.col == 0 && b.screen.music.row == 8 &&
+            b.screen.music.key == MUSIC_KEY_FLYD,
+        "a click on Edit returns to the first beat");
+  turn(&ram, &b.screen, &hal, ENC_CCW, 3);
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(ram.tone_note == NOTE_B6 && ram.tone_hz == 1976, "F Lydian plays B instead of B flat");
+
+  emu_hal_push_back(&ram);
+  screen_input(&b.screen, &hal);
+  emu_hal_push_back(&ram);
+  screen_input(&b.screen, &hal);
+  emu_hal_push_back(&ram);
+  screen_input(&b.screen, &hal);
+  CHECK(!b.screen.music.open && b.screen.music.steps[0] != 0 && b.screen.music.bpm == 80 &&
+            ram.beep_ms == 0 && b.screen.mode == SCREEN_BEEPLE && b.screen.beeple_focus == 1,
+        "back from the labels leaves Music and keeps the tune");
+
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.music.open && !b.screen.music.picking && b.screen.music.row == 0 &&
+            b.screen.music.col == 0 && b.screen.music.bpm == 80 && (b.screen.music.steps[0] & (1u << 8)),
+        "opening Music again keeps the notes and the tempo");
+
+  ram.now_ms = b.screen.music.play_at;
+  screen_poll_music(&b.screen, &hal);
+  CHECK(ram.beep_ms == 710, "the loop is sounding");
+  b.screen.music.slide = MUSIC_SLIDE_LONG;
+  b.screen.music.steps[1] = 1u;
+  ram.now_ms = b.screen.music.play_at;
+  screen_poll_music(&b.screen, &hal);
+  CHECK(ram.tone_note == NOTE_G7 && ram.glide_from_hz == 1976 && ram.glide_to_hz == 3136 &&
+            ram.glide_ms == 375 && ram.beep_ms == 750,
+        "a long slide blends the previous note into the next for half a beat");
+  fill_page(&page);
+  screen_on_page(&b.screen, &hal, &page);
+  screen_poll_music(&b.screen, &hal);
+  CHECK(!b.screen.music.open && ram.beep_ms == 80 && b.screen.mode == SCREEN_ALERT,
+        "a page keeps its chirp");
+  pass("music");
+}
+
+static void test_songs(void) {
+  beeper_t b;
+  emu_hal_t ram;
+  hal_t hal;
+  beeper_init(&b);
+  emu_hal_init(&ram, &hal);
+  ram.now_ms = 10000;
+
+  b.screen.mode = SCREEN_BEEPLE;
+  b.screen.beeple_page = 2;
+  b.screen.beeple_focus = 1;
+  b.screen.beeple_game = 2;
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.music.steps[0] & 1u, "a note is on the roll");
+
+  emu_hal_push_back(&ram);
+  screen_input(&b.screen, &hal);
+  emu_hal_push_back(&ram);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.music.picking && b.screen.music.pick == MUSIC_PICK_PLAY, "back opens the labels");
+
+  turn(&ram, &b.screen, &hal, ENC_CCW, 1);
+  CHECK(b.screen.music.pick == MUSIC_PICK_LOAD, "Load is the bottom label");
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.mode == SCREEN_SONGLOAD && b.screen.music.open, "load lists songs without closing the roll");
+  ram.now_ms += SCREEN_SLIDE_MS;
+  screen_render(&b.screen, &hal);
+  CHECK(pixel(ram.display, 11, 3) && !pixel(ram.display, 11, 4), "Pick song! sits in the slanted block");
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.mode == SCREEN_SONGLOAD && b.screen.songs.n == 0, "an empty list stays put");
+
+  emu_hal_push_back(&ram);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.mode == SCREEN_BEEPLE && b.screen.music.picking && b.screen.music.pick == MUSIC_PICK_LOAD,
+        "back from the list returns to Load");
+  ram.now_ms += SCREEN_SLIDE_MS;
+
+  turn(&ram, &b.screen, &hal, ENC_CCW, 1);
+  CHECK(b.screen.music.pick == MUSIC_PICK_SAVE, "save is beside load");
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.mode == SCREEN_SONGNAME && ram.beep_ms == 0, "save opens the keyboard and quiets the piezo");
+  ram.now_ms += SCREEN_SLIDE_MS;
+  screen_render(&b.screen, &hal);
+  CHECK(pixel(ram.display, 11, 3) && !pixel(ram.display, 12, 5), "Name song! sits in the keyboard block");
+  CHECK(screen_handle_text(&b.screen, "R") && screen_handle_text(&b.screen, "a") &&
+            screen_handle_text(&b.screen, "i") && screen_handle_text(&b.screen, "n"),
+        "the name is typed");
+  b.screen.edit.sel = 0;
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.mode == SCREEN_BEEPLE && b.screen.songs.n == 1, "ok stores the song and returns");
+  CHECK(strcmp(b.screen.songs.rows[0].name, "Rain") == 0, "the song is named Rain");
+  CHECK(b.screen.songs.rows[0].steps[0] == 1 && b.screen.songs.rows[0].bpm == 80, "the tune is stored");
+  ram.now_ms += SCREEN_SLIDE_MS;
+
+  b.screen.music.steps[0] = 0;
+  b.screen.music.bpm = 120;
+  turn(&ram, &b.screen, &hal, ENC_CW, 1);
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.mode == SCREEN_SONGLOAD, "load opens the list");
+  ram.now_ms += SCREEN_SLIDE_MS;
+  screen_render(&b.screen, &hal);
+  CHECK(pixel(ram.display, 2, 15), "the first song is highlighted");
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.mode == SCREEN_BEEPLE && !b.screen.music.picking, "picking a song returns to the roll");
+  CHECK(b.screen.music.steps[0] == 1 && b.screen.music.bpm == 80 && b.screen.music.play_col == 0,
+        "the saved tune replaces the roll");
+  screen_poll_music(&b.screen, &hal);
+  CHECK(ram.tone_note == NOTE_D8, "the loaded song starts singing");
+  ram.now_ms += SCREEN_SLIDE_MS;
+
+  emu_hal_push_back(&ram);
+  screen_input(&b.screen, &hal);
+  ram.now_ms += SCREEN_SLIDE_MS;
+  turn(&ram, &b.screen, &hal, ENC_CCW, 2);
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  ram.now_ms += SCREEN_SLIDE_MS;
+  CHECK(screen_handle_text(&b.screen, "N"), "a second name");
+  emu_hal_push_back(&ram);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.mode == SCREEN_BEEPLE && b.screen.songs.n == 1, "back cancels the name");
+  ram.now_ms += SCREEN_SLIDE_MS;
+
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  ram.now_ms += SCREEN_SLIDE_MS;
+  b.screen.edit.sel = 0;
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.songs.n == 1, "a blank name is not stored");
+  ram.now_ms += SCREEN_SLIDE_MS;
+
+  b.screen.music.steps[1] = 2;
+  b.screen.music.bpm = 100;
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  ram.now_ms += SCREEN_SLIDE_MS;
+  CHECK(screen_handle_text(&b.screen, "R") && screen_handle_text(&b.screen, "a") &&
+            screen_handle_text(&b.screen, "i") && screen_handle_text(&b.screen, "n"),
+        "the same name again");
+  b.screen.edit.sel = 0;
+  emu_hal_push_encoder(&ram, ENC_PRESS);
+  screen_input(&b.screen, &hal);
+  CHECK(b.screen.songs.n == 1 && b.screen.songs.rows[0].steps[1] == 2 && b.screen.songs.rows[0].bpm == 100,
+        "saving the same name replaces that song");
+  pass("songs");
+}
+
 int main(void) {
   test_backlight_timer();
   test_settings_release();
@@ -756,6 +1094,8 @@ int main(void) {
   test_beeple_windows();
   test_beeple_games();
   test_fishing();
+  test_music();
+  test_songs();
   printf("%d passed, %d failed\n", g_pass, g_fail);
   return g_fail ? 1 : 0;
 }

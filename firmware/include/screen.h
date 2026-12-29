@@ -4,6 +4,7 @@
 #include "contacts.h"
 #include "display.h"
 #include "fishing.h"
+#include "music.h"
 #include "hal.h"
 #include "identity.h"
 #include "locate.h"
@@ -42,6 +43,8 @@ typedef enum {
   SCREEN_LOCREAD,
   SCREEN_TRACKASK,
   SCREEN_TRACKED,
+  SCREEN_SONGNAME,
+  SCREEN_SONGLOAD,
 } screen_mode_t;
 
 typedef enum {
@@ -172,6 +175,8 @@ typedef struct {
   int8_t beeple_span;
   int8_t beeple_game;
   fishing_t fish;
+  music_t music;
+  song_book_t songs;
 } screen_t;
 
 void screen_init(screen_t *screen, identity_store_t *identity, contact_book_t *contacts,
@@ -183,6 +188,7 @@ void screen_poll_pose(screen_t *screen, const hal_t *hal);
 void screen_poll_steps(screen_t *screen, const hal_t *hal);
 void screen_poll_fish(screen_t *screen, const hal_t *hal);
 void screen_poll_fish_end(screen_t *screen, const hal_t *hal);
+void screen_poll_music(screen_t *screen, const hal_t *hal);
 /* Returns true when a tracking prompt or warning just took the screen. */
 bool screen_poll_track(screen_t *screen, const hal_t *hal);
 void screen_on_page(screen_t *screen, const hal_t *hal, const page_t *page);

@@ -1,5 +1,7 @@
 #include "emu_hal.h"
 
+#include "pitch.h"
+
 #include <string.h>
 
 static void q_push_enc(emu_hal_t *r, encoder_event_t ev) {
@@ -133,10 +135,34 @@ static void vibe(void *ctx, uint16_t ms) {
   r->vibe_until = ms == 0 ? r->now_ms : r->now_ms + ms;
 }
 
-static void beep(void *ctx, uint16_t ms) {
+static void tone(void *ctx, note_t note, uint16_t ms) {
   emu_hal_t *r = ctx;
   r->beep_ms = ms;
+  r->tone_note = note;
+  r->tone_hz = ms ? hal_note_hz(note) : 0;
+  r->tone_until = ms ? r->now_ms + ms : r->now_ms;
+  r->glide_ms = 0;
+  r->tone_attack = ms != 0;
 }
+
+static void glide(void *ctx, note_t from, note_t to, uint16_t slide_ms, uint16_t ms) {
+  emu_hal_t *r = ctx;
+  if (!ms || !slide_ms || from == to) {
+    tone(ctx, to, ms);
+    return;
+  }
+  r->beep_ms = ms;
+  r->tone_note = to;
+  r->tone_hz = hal_note_hz(to);
+  r->tone_until = r->now_ms + ms;
+  r->glide_from_hz = hal_note_hz(from);
+  r->glide_to_hz = r->tone_hz;
+  r->glide_ms = slide_ms > ms ? ms : slide_ms;
+  r->glide_at = r->now_ms;
+  r->tone_attack = false;
+}
+
+static void beep(void *ctx, uint16_t ms) { tone(ctx, NOTE_B7, ms); }
 
 static void backlight_fn(void *ctx, bool on) {
   emu_hal_t *r = ctx;
@@ -220,6 +246,8 @@ void emu_hal_init(emu_hal_t *r, hal_t *out) {
   out->battery = battery_fn;
   out->vibe = vibe;
   out->beep = beep;
+  out->tone = tone;
+  out->glide = glide;
   out->gps_fix = gps_fix_fn;
   out->gps_power = gps_power_fn;
   out->heading = heading_fn;
