@@ -1,6 +1,6 @@
 //! The main menu, the Peeple menu, and adding a contact.
 
-use super::chrome::{invert_cut, lines, picture_half, time_text};
+use super::chrome::{lines, picture_half, time_text, Time};
 use super::{clock, find, Go, Screen, Ui};
 use crate::beeper::Link;
 use crate::canvas::{width, Canvas, Font, WIDTH};
@@ -8,6 +8,7 @@ use crate::hal::{Battery, Hal};
 use crate::mascots;
 use crate::radio::pair::PairError;
 use crate::util::{text, Text};
+use core::cmp::Ordering;
 
 pub const COMPOSE: usize = 0;
 pub const INBOX: usize = 1;
@@ -73,37 +74,87 @@ impl Ui {
     }
 
     fn draw_side_menu(&self, c: &mut Canvas, hal: &mut dyn Hal, labels: &[Label]) {
-        let (top, pitch) = if self.show_status { (12, 8) } else { (4, 10) };
+        // The raised row is one higher where there is room.
+        let (top, pitch, up) = if self.show_status { (11, 8, 0) } else { (2, 10, 1) };
         if self.show_status {
-            c.tall(4, 1, time_text(clock::local(hal, self.zone).time));
-            draw_battery(c, hal.battery());
+            draw_status(c, clock::local(hal, self.zone).time, hal.battery());
         }
         for (i, label) in labels.iter().enumerate() {
             let y = top + i as i32 * pitch;
-            c.tall(4, y, label);
-            if i == self.sel {
-                invert_cut(c, 1, y - 1, HALF - 2, pitch);
+            match i.cmp(&self.sel) {
+                Ordering::Less => c.tall(4, y, label),
+                Ordering::Equal => {
+                    draw_raised(c, y - up, HALF - 2);
+                    c.tall(4, y - up + 2, label);
+                }
+                // The raised row takes more room.
+                Ordering::Greater => c.tall(4, y - up + 13 - pitch, label),
             }
         }
         draw_mascot(c, self.mascot);
     }
 }
 
-fn draw_battery(c: &mut Canvas, battery: Option<Battery>) {
-    let right = HALF - 2;
-    let level = match battery {
+/// The outline of a bar with its right end slanted, and a shadow below it and to its right.
+/// There is room inside for a line of the tall font.
+fn draw_raised(c: &mut Canvas, y: i32, right: i32) {
+    const LEFT: i32 = 1;
+    const H: i32 = 10;
+    let end = right - 1;
+    c.hline(LEFT, y, right - LEFT);
+    c.vline(LEFT, y, H);
+    c.hline(LEFT, y + H, right - H - LEFT);
+    c.hline(LEFT + 1, y + H + 1, right - H - LEFT);
+    for (dx, dy) in [(0, 0), (1, 0), (1, 1)] {
+        c.line(end + dx, y + dy, end - H + dx, y + H + dy);
+    }
+}
+
+/// The time and the battery, each in a frame, side by side.
+fn draw_status(c: &mut Canvas, time: Time, battery: Option<Battery>) {
+    /// Between the shadow of one frame and the next.
+    const GAP: i32 = 2;
+    let mut left = 1;
+    for s in [time_text(time), battery_text(battery)] {
+        let right = left + width(s) + 5;
+        c.small(left + 3, 1, s);
+        draw_plaque(c, left, right);
+        left = right + 1 + GAP;
+    }
+}
+
+/// A thin frame from `left` up to `right`, with two corners cut as on a title bar,
+/// and a shadow below it and to its right.
+fn draw_plaque(c: &mut Canvas, left: i32, right: i32) {
+    const BOTTOM: i32 = 8;
+    const CUT: i32 = 3;
+    let last = right - 1;
+    c.hline(left + CUT, 0, right - left - CUT);
+    c.line(left + CUT, 0, left, CUT);
+    c.vline(left, CUT, BOTTOM - CUT + 1);
+    c.hline(left, BOTTOM, right - left - CUT);
+    c.line(last - CUT, BOTTOM, last, BOTTOM - CUT);
+    c.vline(last, 0, BOTTOM - CUT + 1);
+
+    c.hline(left + 1, BOTTOM + 1, right - left - CUT);
+    c.vline(right, 1, BOTTOM - CUT + 1);
+    // Twice, since two slanted lines side by side have holes between them.
+    c.line(right - CUT, BOTTOM, right, BOTTOM - CUT);
+    c.line(right - CUT, BOTTOM + 1, right, BOTTOM - CUT + 1);
+}
+
+fn battery_text(battery: Option<Battery>) -> Label {
+    match battery {
         None => text!("--"),
-        Some(Battery { percent, charging: true, minutes: minutes @ 1.. }) => {
-            // The small font makes room for the time left.
-            let s = match minutes {
+        // There is no room for the time after three digits.
+        Some(Battery { percent: percent @ ..=99, charging: true, minutes: minutes @ 1.. }) => {
+            match minutes {
                 60.. => text!("{percent}% {}h", (minutes + 30) / 60),
                 _ => text!("{percent}% {minutes}m"),
-            };
-            return c.small_right(right, 2, s);
+            }
         }
         Some(b) => text!("{}%", b.percent),
-    };
-    c.tall(right - width(level), 1, level);
+    }
 }
 
 /// Fills the half of the page for pictures.

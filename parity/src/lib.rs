@@ -3,6 +3,8 @@
 //! Ringtones came after the C version. The last song open with a mascot is now kept, and plays for
 //! a notice. So the song maker opens only if `music` is set, for a pager that is alone and keeps its
 //! mascot, and the kept songs are taken off the end of the save.
+//!
+//! The main menu and the Peeple menu have a new look, so their pictures are not compared.
 
 use beeper::canvas::Canvas;
 use beeper::gps::Offset;
@@ -56,6 +58,8 @@ pub struct Pair {
     /// Whether the knob was turned since the last tick, and until when that can be sliding.
     turned: Vec<bool>,
     sliding: Vec<u32>,
+    /// Until when a menu with the new look may be on the screen, or sliding off it.
+    restyled: Vec<u32>,
     /// Whether a press may open the song maker.
     pub music: bool,
     /// What was done, to print when the two differ.
@@ -80,6 +84,7 @@ impl Pair {
             garbled: vec![0; n],
             turned: vec![false; n],
             sliding: vec![0; n],
+            restyled: vec![0; n],
             music: false,
             log: Vec::new(),
         };
@@ -178,12 +183,23 @@ impl Pair {
         self.field.units[i].beeper.ui.screen()
     }
 
+    fn is_restyled(&self, i: usize) -> bool {
+        matches!(self.screen(i), Screen::Menu | Screen::Peeple)
+    }
+
     pub fn tick(&mut self, ms: u32) {
         self.now = self.now.wrapping_add(ms);
         let (h, m) = self.clock.time.unwrap_or((255, 255));
         let d = self.clock.date.unwrap_or(Date { year: 0, month: 0, day: 0 });
         for i in 0..self.field.units.len() {
+            let screen = self.screen(i);
+            // One slide can start from what the last one left on the screen.
+            let left = self.now.wrapping_sub(ms) < self.restyled[i];
+            let before = self.is_restyled(i);
             self.field.tick(i, self.now, self.clock);
+            if before || self.is_restyled(i) || left && self.screen(i) != screen {
+                self.restyled[i] = self.now + 250;
+            }
             if std::mem::take(&mut self.turned[i]) {
                 self.sliding[i] = self.now + 200;
             }
@@ -209,7 +225,7 @@ impl Pair {
             let m = &unit.machine;
             let theirs = unsafe { std::slice::from_raw_parts(c::c_display(i as c_int), 1024) };
             let rows = if self.now < self.garbled[i] { 128 * 6 } else { 1024 };
-            if m.canvas.0[..rows] != theirs[..rows] {
+            if self.now >= self.restyled[i] && m.canvas.0[..rows] != theirs[..rows] {
                 self.fail(i, &format!("screens\nRust:\n{}\nC:\n{}", show(&m.canvas.0), show(theirs)));
             }
             let mut len = 0;

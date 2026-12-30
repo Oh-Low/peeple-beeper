@@ -64,7 +64,7 @@ One step (`Beeper::tick`) never waits. The board calls it over and over.
 | Command | What it checks |
 |---|---|
 | `make test` | The pager, several pagers together, the drivers against fake parts, stack use, and the tools |
-| `make compare` | The same random input to this pager and the C one, comparing every screen, sound, and saved byte. It leaves out ringtones, which came later. `SEED`, `RUNS`, and `STEPS` change how much |
+| `make compare` | The same random input to this pager and the C one, comparing every screen, sound, and saved byte. It leaves out ringtones and the look of the main menu and the Peeple menu, which came later. `SEED`, `RUNS`, and `STEPS` change how much |
 | `make check` | Lints |
 
 `parity` builds the C version from commit `4b3aea4` in this repository's history, so it needs a full clone and a C compiler. When this pager is meant to behave differently from then on, `parity` has done its job and can be removed.

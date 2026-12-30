@@ -358,7 +358,7 @@ Moving between screens slides the picture for 200 ms. The slide is skipped when 
 | Beeple | Select, Stats, and Games |
 | Settings | See below |
 
-The main menu and the Peeple menu show the chosen mascot on the right half, or the bottom half when the pager is on its side. The clock and battery can be shown above the menu. While charging, the battery also shows the time left in hours or minutes.
+The main menu and the Peeple menu show the chosen mascot on the right half, or the bottom half when the pager is on its side. The clock and battery can be shown above the menu, each in a thin frame with cut corners and a shadow. The chosen row is a raised outline with a slanted end and a shadow, and the rows after it move down to make room. While charging, the battery also shows the time left in hours or minutes, until it reaches 100%.
 
 ### On its side
 
@@ -598,7 +598,7 @@ Each board has a separate small program that checks the wiring without the pager
 - **An art converter** turns PNG pictures into the screen's format. An editor extension previews them.
 - **An image packer** makes the file that is dragged onto a board to install the firmware.
 - **Automated tests** cover GPS, messages, pairing, relaying, locating, storage, screens, and the board drivers, on simulated parts.
-- **A side-by-side test** gives this firmware and the earlier C firmware the same random input and compares every screen, sound, and saved byte. It leaves out ringtones, which came later, and checks the song maker on its own.
+- **A side-by-side test** gives this firmware and the earlier C firmware the same random input and compares every screen, sound, and saved byte. It leaves out ringtones and the look of the main menu and the Peeple menu, which came later, and checks the song maker on its own.
 - **3D cases** exist for several versions of the hardware.
 
 The tests run on simulated hardware. They do not cover the code that is particular to each chip.
