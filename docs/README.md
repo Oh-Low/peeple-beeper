@@ -13,6 +13,7 @@ The RP2350 board (v3) is the current board. It has a layout and one hand-built u
 | [rp2350-shopping-list.md](rp2350-shopping-list.md) | What to buy for ten boards, with links and cart totals |
 | [rp2350-connections.md](rp2350-connections.md) | Nets on `hardware/rp2350/peeple.kicad_sch` |
 | [rp2350-bringup.md](rp2350-bringup.md) | Hand assembly, first power, the firmware image, and what is still open |
+| [rp2350-mini.md](rp2350-mini.md) | A smaller alternative board, 59 × 34 mm. Never built |
 | [rp2350-datasheets/](rp2350-datasheets/) | PDFs for parts new in v3 |
 | [esp32-bom.md](esp32-bom.md) | ESP32-S3 (v2) parts list |
 | [esp32-connections.md](esp32-connections.md) | Nets on `hardware/esp32/peeple.kicad_sch` |
