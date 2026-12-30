@@ -82,7 +82,7 @@ Before any power, measure resistance to `GND` on `VSYS`, `+3V3`, and `+1V1`. Non
 - **Magnetometer.** QMC5883P at 0x2C. Chip ID at 0x00 reads 0x80. Setup is 0x29 ← 0x06 (axis signs), 0x0B ← 0x08 (set/reset on, ±8 G), 0x0A ← 0xCD (normal mode, 200 Hz). X, Y, Z are at 0x01–0x06, LSB first, signed 16-bit.
 - **GPS.** UART0 at 9600, receive only on GPIO1. The ATGM336H sends `$GNRMC`; any talker is accepted. A low on GPIO2 powers it, the inverse of the Feather's enable. GPIO3 is reset and is never driven high. GPIO0 stays an input so U1 does not feed the module through RXD.
 - **Battery.** GPIO26 (ADC0) is half the cell. GPIO27 (ADC1) is USB present. Charge is 500 mA into 2000 mAh, not the Feather's 200 mA into 1200 mAh.
-- **Haptics.** Motor is a high on GPIO10. Piezo is GPIO11, PWM slice 5 channel B, at the note's frequency.
+- **Haptics.** Motor is a high on GPIO10. Piezo is GPIO11, PWM slice 5 channel B, at the note's frequency. Recorded speech was tried on 2026-12-30 and taken out. A smooth recording could hardly be heard, and one made of sharp edges was loud but sounded like noise. The piezo is loud only near 4 kHz, so speech needs a speaker and an amplifier. Tones that slide up and down do work.
 - **Store.** The 100 KB NVM blob goes in the top 128 KB of the 2 MB flash, written through the boot ROM. After an erase or a write the ROM leaves the flash in its slowest reading mode, one line at a twelfth of the clock, and the program runs from that flash. So `flash.rs` puts back the mode that the ROM found at startup.
 - **Random.** The hardware TRNG, mixed with timer jitter in case it never fills.
 
