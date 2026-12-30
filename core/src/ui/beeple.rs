@@ -320,6 +320,10 @@ impl Ui {
                 || self.lock.playing())
     }
 
+    pub fn is_fishing(&self) -> bool {
+        self.screen == Screen::Beeple && self.fishing.playing()
+    }
+
     pub(super) fn draw_beeple(&self, c: &mut Canvas, now: u32) {
         if self.music.open {
             return self.music.draw(c);

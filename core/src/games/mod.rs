@@ -3,6 +3,7 @@
 pub mod farming;
 pub mod fishing;
 pub mod music;
+mod panel;
 pub mod pond;
 pub mod speed_lock;
 

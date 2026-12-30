@@ -100,10 +100,26 @@ impl Fishing {
             _ => {}
         }
         const BOB: [i32; 16] = [0, 1, 2, 2, 2, 1, 0, -1, -2, -2, -2, -1, 0, 1, 1, 0];
-        let bob = BOB[(now / 180 % 16) as usize];
-        draw_rings(c, 64, 38, now, matches!(self.phase, Phase::Bite { .. }));
-        c.rows(45, 8 + bob, &sketches::BOBBER);
+        /// How far a bite pulls the bobber under.
+        const PULL: i32 = 7;
+        let biting = matches!(self.phase, Phase::Bite { .. });
+        let bob = if biting { PULL } else { BOB[(now / 180 % 16) as usize] };
+        draw_rings(c, 64, 38, now, biting);
         draw_line(c, bob);
+        if biting {
+            // The water closes around it.
+            const EDGE: [i32; 5] = [0, 1, 3, 7, 14];
+            let sunk = sketches::BOBBER.len() as i32 - PULL;
+            c.rows(45, 8 + bob, &sketches::BOBBER[..sunk as usize]);
+            for (row, inset) in (8 + bob + sunk - EDGE.len() as i32..).zip(EDGE) {
+                c.erase(45, row, inset, 1);
+                c.erase(45 + 38 - inset, row, inset, 1);
+            }
+        } else {
+            c.rows(45, 8 + bob, &sketches::BOBBER);
+            // Light on dark water, so a bite lights up the whole screen.
+            c.invert_all();
+        }
     }
 }
 

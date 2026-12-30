@@ -1,6 +1,7 @@
 //! Crack a safe by feel. Each direction says which way to turn the dial and how many times to pass
 //! a number that is not shown. The motor runs each time that number is under the arrow.
 
+use super::panel::{self, draw_frame, turn_of};
 use super::steps_due;
 use crate::canvas::{width, Canvas, WIDTH};
 use crate::hal::{between, roll, Hal};
@@ -597,7 +598,7 @@ impl SpeedLock {
     }
 
     fn draw_title(&self, c: &mut Canvas, now: u32) {
-        draw_name(c);
+        panel::banner(c, 1, &["SPEED", "LOCK"]);
         let level = &LEVELS[self.level];
         for (label, y, chosen) in [("start game", 27, !self.on_level), (level.name, 39, self.on_level)] {
             let inset = if chosen && self.editing { 7 } else { 0 };
@@ -683,20 +684,6 @@ fn draw_step(c: &mut Canvas, y: i32, step: Step) {
     }
 }
 
-/// With two cut corners, filled in.
-fn draw_frame(c: &mut Canvas, (left, right): (i32, i32), (top, bottom): (i32, i32), cut: i32) {
-    c.hline(left + cut, top, right - left - cut + 1);
-    c.line(left + cut, top, left, top + cut);
-    c.vline(left, top + cut, bottom - top - cut + 1);
-    c.hline(left, bottom, right - left - cut + 1);
-    c.line(right - cut, bottom, right, bottom - cut);
-    c.vline(right, top, bottom - top - cut + 1);
-    for i in 0..cut {
-        c.hline(left, top + i, cut - i - 1);
-        c.hline(right - i + 1, bottom - cut + 1 + i, i);
-    }
-}
-
 /// Slanted, from the left edge to where the list ends.
 fn draw_stripes(c: &mut Canvas, y: i32) {
     for x in (0..58).step_by(6) {
@@ -711,30 +698,6 @@ fn draw_stripes(c: &mut Canvas, y: i32) {
 fn draw_bar(c: &mut Canvas, y: i32) {
     for row in 0..11 {
         c.invert(1, y + row, 59 - (row - 7).max(0), 1);
-    }
-}
-
-/// On a banner.
-fn draw_name(c: &mut Canvas) {
-    // The name at twice the size, leaning to the right.
-    const GAP: i32 = 5;
-    const TOP: i32 = 1;
-    const H: i32 = 23;
-    let mut name = Canvas::new();
-    name.tall(0, 0, "SPEED");
-    name.tall(width("SPEED") + GAP, 0, "LOCK");
-    let w = width("SPEED") + GAP + width("LOCK");
-    let left = (WIDTH - 2 * w - 6) / 2;
-    for (x, y) in (0..w).flat_map(|x| (0..9).map(move |y| (x, y))) {
-        if name.get(x, y) {
-            for row in [2 * y, 2 * y + 1] {
-                c.hline(left + 2 * x + 6 - row / 3, TOP + 4 + row, 2);
-            }
-        }
-    }
-    for row in 0..H {
-        let lean = (H - 1 - row) / 3;
-        c.invert(lean, TOP + row, WIDTH - 7, 1);
     }
 }
 
@@ -768,17 +731,6 @@ fn draw_safe(c: &mut Canvas, now: u32) {
     c.rows(X - 3, 27, &["#######", ".#####.", "..###..", "...#..."]);
 }
 
-/// The sine of so many hundredths of a turn, times 256.
-fn turn_of(hundredths: i32) -> i32 {
-    const QUARTER: [i32; 26] = [
-        0, 16, 32, 48, 64, 79, 94, 109, 123, 137, 150, 163, 175, 187, 197, 207, 216, 224, 232, 238, 243, 248, 251, 254, 255, 256,
-    ];
-    let n = hundredths.rem_euclid(100);
-    let half = n % 50;
-    let size = QUARTER[half.min(50 - half) as usize];
-    if n < 50 { size } else { -size }
-}
-
 fn draw_ending(c: &mut Canvas, words: &str) {
     draw_stripes(c, 1);
     draw_stripes(c, 28);
@@ -790,57 +742,7 @@ fn draw_ending(c: &mut Canvas, words: &str) {
 fn draw_timer(c: &mut Canvas, tenths: u32) {
     const RIGHT: i32 = 127;
     draw_frame(c, (65, RIGHT), (1, 33), 5);
-
-    let mut left = tenths.min(9999);
-    let mut x = RIGHT - 4 - DIGIT_W;
-    for place in 0..4 {
-        if place > 1 && left == 0 {
-            // Not lit, but still there.
-            draw_digit(c, x, 8, 8);
-            for (dx, dy) in (0..DIGIT_W).flat_map(|dx| (0..19).map(move |dy| (dx, dy))) {
-                if dx % 2 != 0 || dy % 2 != 0 {
-                    c.put(x + dx, 8 + dy, false);
-                }
-            }
-        } else {
-            draw_digit(c, x, 8, left % 10);
-        }
-        left /= 10;
-        x -= DIGIT_W + 2;
-        if place == 0 {
-            x -= 3;
-            c.rows(x + DIGIT_W + 1, 24, &["###", "###", "###"]);
-        }
-    }
-}
-
-const DIGIT_W: i32 = 11;
-
-/// Seven segments, each with slanted ends. 19 high.
-fn draw_digit(c: &mut Canvas, x: i32, y: i32, n: u32) {
-    // From the lowest bit: top, top right, bottom right, bottom, bottom left, top left, middle.
-    const LIT: [u8; 10] = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f];
-    let lit = |segment: u8| LIT[n as usize] >> segment & 1 != 0;
-    for i in 0..3 {
-        let across = |c: &mut Canvas, y: i32, inset: i32| c.hline(x + 1 + inset, y, 9 - 2 * inset);
-        let down = |c: &mut Canvas, x: i32, y: i32| c.vline(x, y + i, 8 - 2 * i);
-        if lit(0) {
-            across(c, y + i, i);
-        }
-        if lit(3) {
-            across(c, y + 18 - i, i);
-        }
-        if lit(6) {
-            across(c, y + 8 + i, (i - 1).abs() + 1);
-        }
-        for (segment, x, y) in
-            [(1, x + 10 - i, y + 1), (2, x + 10 - i, y + 10), (4, x + i, y + 10), (5, x + i, y + 1)]
-        {
-            if lit(segment) {
-                down(c, x, y);
-            }
-        }
-    }
+    panel::readout(c, RIGHT - 4, 8, 4, tenths.min(9999));
 }
 
 /// Into a random order.

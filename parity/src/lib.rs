@@ -238,6 +238,7 @@ impl Pair {
     fn is_restyled(&self, i: usize) -> bool {
         matches!(self.screen(i), Screen::Menu | Screen::Peeple)
             || self.field.units[i].beeper.ui.is_on_stats()
+            || self.field.units[i].beeper.ui.is_fishing()
     }
 
     /// Whether the right half has a picture of a Beeple.

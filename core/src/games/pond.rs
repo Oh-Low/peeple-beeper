@@ -1,10 +1,11 @@
 //! The fight after a hook: a pond seen from above, a fish, and a crosshair moved by tipping the
 //! pager.
 
+use super::panel::{banner, draw_frame, readout, turn_of};
 use super::{per_step, steps_due, PX};
 use crate::canvas::{Canvas, Picture, HEIGHT, WIDTH};
 use crate::hal::{roll, Hal};
-use crate::util::{isqrt, text};
+use crate::util::isqrt;
 
 const POND_W: i32 = 117;
 const POND_H: i32 = HEIGHT;
@@ -36,7 +37,8 @@ struct Kind {
     speed: i32,
     /// Pounds.
     weight: (u32, u32),
-    /// Facing right. `None` draws a stand-in shape.
+    /// Facing right, and `None` draws a stand-in shape. On the water, the ink
+    /// of the small one is what is light. The large one has 74 by 38 to itself.
     small: Option<&'static Picture>,
     large: Option<&'static Picture>,
 }
@@ -78,6 +80,23 @@ struct Swim {
     goal: Point,
     rest: u32,
     dart: u32,
+    /// The last way it swam. It keeps it while it rests.
+    facing: Point,
+    /// Where its tail is, in hundredths of a beat.
+    beat: i32,
+}
+
+impl Swim {
+    fn go(&mut self) {
+        self.at.x += self.speed.x;
+        self.at.y += self.speed.y;
+        self.at.keep_in();
+        let speed = self.speed.length();
+        if speed > per_step(4) {
+            self.facing = self.speed;
+        }
+        self.beat = (self.beat + 2 + speed / 40) % 100;
+    }
 }
 
 /// Swims for a random spot, but often changes its mind on the way, sometimes with a dart at half
@@ -143,7 +162,7 @@ impl Pond {
             level: Point::default(),
             tilt: None,
             aim: Point { x: POND_W / 2 * PX, y: POND_H / 2 * PX },
-            fish: Swim { at, goal, ..Swim::default() },
+            fish: Swim { at, goal, facing: Point { x: PX, y: 0 }, ..Swim::default() },
             fill: 0,
             on_fish: false,
         }
@@ -194,9 +213,7 @@ impl Pond {
 
         let kind = &KINDS[self.kind];
         (kind.swim)(&mut self.fish, kind, hal);
-        self.fish.at.x += self.fish.speed.x;
-        self.fish.at.y += self.fish.speed.y;
-        self.fish.at.keep_in();
+        self.fish.go();
 
         let dx = (self.fish.at.x - self.aim.x) as i64;
         let dy = (self.fish.at.y - self.aim.y) as i64;
@@ -208,25 +225,33 @@ impl Pond {
 
     pub fn draw(&self, c: &mut Canvas) {
         let (x, y) = self.fish.at.pixel();
-        draw_waves(c, self.at, x, y);
+        let mut fish = Canvas::new();
         match KINDS[self.kind].small {
             Some(p) => {
-                let flip = self.fish.speed.x < 0;
-                c.picture_flipped(p, x - p.width / 2, y - p.height / 2, flip, false)
+                let flip = self.fish.facing.x < 0;
+                fish.picture_flipped(p, x - p.width / 2, y - p.height / 2, flip, false)
             }
-            None => draw_small_stand_in(c, self.fish.speed, x, y),
+            None => draw_small_stand_in(&mut fish, &self.fish),
+        }
+        draw_water(c);
+        draw_waves(c, self.at, x, y);
+        // The edge first, all the way round.
+        for light in [false, true] {
+            for (px, py) in (x - 16..=x + 16).flat_map(|px| (y - 16..=y + 16).map(move |py| (px, py))) {
+                if fish.get(px, py) {
+                    if light {
+                        c.put(px, py, false);
+                    } else {
+                        (-1..=1).for_each(|dy| c.hline(px - 1, py + dy, 3));
+                    }
+                }
+            }
         }
         let (ax, ay) = self.aim.pixel();
-        draw_aim(c, ax, ay, self.on_fish);
-
-        // The crosshair can hang over the shore, but not over the bar.
+        draw_aim(c, ax, ay, self.on_fish.then_some(&fish));
+        // The crosshair can hang over the shore, but not over the gauge.
         c.erase(POND_W, 0, WIDTH - POND_W, HEIGHT);
-        c.frame(0, 0, POND_W, POND_H);
-        c.frame(POND_W + 2, 0, WIDTH - POND_W - 2, POND_H);
-        let level = self.fill * (POND_H - 4) / FILL_FULL;
-        for i in 0..level {
-            c.hline(POND_W + 4, POND_H - 3 - i, WIDTH - POND_W - 6);
-        }
+        draw_gauge(c, self.fill);
     }
 }
 
@@ -248,32 +273,96 @@ fn weigh(kind: &Kind, hal: &mut dyn Hal) -> u32 {
 
 // --- Drawing ---
 
-/// A body and a tail, pointing the way it swims.
-fn draw_small_stand_in(c: &mut Canvas, speed: Point, x: i32, y: i32) {
-    let (ux, uy) = match speed.length() {
-        0 => (16, 0),
-        len => (speed.x * 16 / len, speed.y * 16 / len),
-    };
-    for i in -3..=3 {
-        let r = if i == 3 { 1 } else { 2 };
-        c.disc(x + ux * i / 16, y + uy * i / 16, r, r, true);
-    }
-    for i in -3..=3 {
-        c.line(
-            x - ux * 4 / 16,
-            y - uy * 4 / 16,
-            x - ux * 7 / 16 - uy * i / 16,
-            y - uy * 7 / 16 + ux * i / 16,
-        );
+/// How far the bank reaches in, by how far along it. It repeats.
+const BANK: [i32; 16] = [1, 1, 2, 2, 3, 3, 3, 2, 2, 1, 1, 0, 0, 0, 1, 1];
+
+fn is_water(x: i32, y: i32) -> bool {
+    /// How round the corners are.
+    const ROUND: i32 = 9;
+    let bank = |along: i32| BANK[(along / 2 % 16) as usize];
+    let left = x - bank(y + 6);
+    let right = POND_W - 1 - x - bank(y + 21);
+    let top = y - bank(x);
+    let bottom = POND_H - 1 - y - bank(x + 13);
+    let (side, end) = (left.min(right), top.min(bottom));
+    let (dx, dy) = ((ROUND - side).max(0), (ROUND - end).max(0));
+    side >= 0 && end >= 0 && dx * dx + dy * dy <= ROUND * ROUND + 4
+}
+
+/// Dark, inside an uneven bank.
+fn draw_water(c: &mut Canvas) {
+    for (x, y) in (0..POND_W).flat_map(|x| (0..POND_H).map(move |y| (x, y))) {
+        if is_water(x, y) {
+            c.set(x, y);
+        }
     }
 }
 
-fn draw_large_stand_in(c: &mut Canvas, cx: i32, cy: i32) {
-    c.disc(cx + 5, cy, 25, 13, true);
-    for i in -11..=11 {
-        c.line(cx - 18, cy + i / 4, cx - 34, cy + i);
+/// From above: a body with fins, and a tail that beats.
+fn draw_small_stand_in(c: &mut Canvas, fish: &Swim) {
+    /// How wide it is to each side, from the end of the tail to the nose. All in half pixels.
+    const WIDE: [i32; 33] = [
+        7, 6, 5, 4, 3, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 6, 7, 8, 8, 5, 5, 5, 5, 5, 4, 4, 4, 3, 3, 2, 1,
+    ];
+    const TAIL: i32 = -20;
+    let len = fish.facing.length().max(1);
+    let (ux, uy) = (fish.facing.x * PX / len, fish.facing.y * PX / len);
+    let beat = turn_of(fish.beat);
+    for (along, wide) in (TAIL..).zip(WIDE) {
+        // The nearer the tail, the more it swings.
+        let back = (4 - along).max(0);
+        let swing = beat * back * back / (24 * 24 * 32);
+        for across in -wide..=wide {
+            let side = across + swing;
+            let x = (fish.at.x + (along * ux - side * uy) / 2).div_euclid(PX);
+            let y = (fish.at.y + (along * uy + side * ux) / 2).div_euclid(PX);
+            c.set(x, y);
+        }
     }
-    c.disc(cx + 19, cy - 4, 2, 2, false);
+}
+
+/// From the side, facing right.
+fn draw_large_stand_in(c: &mut Canvas, cx: i32, cy: i32) {
+    // The tail, with a notch in it.
+    for i in 0..=16 {
+        let (x, tall) = (cx - 18 - i, 3 + i * 3 / 4);
+        c.vline(x, cy - tall, 2 * tall + 1);
+        let notch = i - 10;
+        if notch > 0 {
+            c.erase(x, cy - notch, 1, 2 * notch + 1);
+        }
+        if i > 4 && i % 3 == 0 {
+            c.erase(x, cy - tall + 3, 1, 3);
+            c.erase(x, cy + tall - 5, 1, 3);
+        }
+    }
+    // Fins on the back and under the belly, swept back.
+    for i in 0..=20 {
+        c.line(cx + 14 - i, cy - 10, cx + 8 - i, cy - 17 + i / 4);
+    }
+    for i in 0..=7 {
+        c.line(cx + 12 - i, cy + 9, cx + 6 - i, cy + 17 - i / 3);
+        c.line(cx - 6 - i, cy + 8, cx - 11 - i, cy + 14 - i / 3);
+    }
+    c.disc(cx + 6, cy, 28, 13, true);
+    // Rows of scales.
+    for row in -2..=2_i32 {
+        for col in 0..6 {
+            let x = cx - 14 + col * 5 + (row & 1) * 2;
+            if (-12 + row.abs()..=11).contains(&(x - cx)) {
+                c.put(x, cy + row * 4 - 1, false);
+                c.put(x + 1, cy + row * 4, false);
+                c.put(x, cy + row * 4 + 1, false);
+            }
+        }
+    }
+    // The gill, the eye, and the mouth.
+    for dy in -9..=9_i32 {
+        c.erase(cx + 18 - dy * dy / 14, cy + dy, 1, 1);
+    }
+    c.disc(cx + 25, cy - 3, 3, 3, false);
+    c.disc(cx + 26, cy - 3, 1, 1, true);
+    c.erase(cx + 29, cy + 4, 5, 1);
 }
 
 /// Ripples on the water. Each one spreads from its middle, drifts right, breaks up, and comes
@@ -299,42 +388,74 @@ fn draw_waves(c: &mut Canvas, now: u32, fish_x: i32, fish_y: i32) {
             let (x, y) = (cx + d, cy + CREST[((d + HALF) % 6) as usize]);
             let (fx, fy) = (x - fish_x, y - fish_y);
             if d.abs() >= inner && x < POND_W && fx * fx + fy * fy >= CLEAR * CLEAR {
-                c.set(x, y);
+                c.put(x, y, false);
             }
         }
     }
 }
 
-/// Thicker while it is on the fish.
-fn draw_aim(c: &mut Canvas, cx: i32, cy: i32, on_fish: bool) {
-    let inner = if on_fish { AIM_R - 2 } else { AIM_R - 1 };
-    for y in -AIM_R..=AIM_R {
-        for x in -AIM_R..=AIM_R {
-            let d = x * x + y * y;
-            if d <= AIM_R * AIM_R && d > inner * inner {
-                c.set(cx + x, cy + y);
-            }
+/// It turns what is under it light or dark, so it shows on the water and on the bank. When it is on
+/// the fish it lights up like a lens, with the fish dark inside it.
+fn draw_aim(c: &mut Canvas, cx: i32, cy: i32, fish: Option<&Canvas>) {
+    for (dx, dy) in (-AIM_R..=AIM_R).flat_map(|dx| (-AIM_R..=AIM_R).map(move |dy| (dx, dy))) {
+        let (x, y, d) = (cx + dx, cy + dy, dx * dx + dy * dy);
+        if d > AIM_R * AIM_R {
+            continue;
+        }
+        match fish {
+            Some(fish) => c.put(x, y, fish.get(x, y)),
+            None if d > (AIM_R - 1) * (AIM_R - 1) => c.invert(x, y, 1, 1),
+            None => {}
         }
     }
-    for i in AIM_R - 4..=AIM_R + 3 {
-        c.set(cx + i, cy);
-        c.set(cx - i, cy);
-        c.set(cx, cy + i);
-        c.set(cx, cy - i);
+    let (from, len) = if fish.is_some() { (AIM_R + 1, 3) } else { (AIM_R - 4, 4) };
+    let back = 1 - from - len;
+    for (x, y, w, h) in [(from, 0, len, 1), (back, 0, len, 1), (0, from, 1, len), (0, back, 1, len)] {
+        c.invert(cx + x, cy + y, w, h);
+    }
+}
+
+/// Slanted blocks that stack up in a frame.
+fn draw_gauge(c: &mut Canvas, fill: i32) {
+    const LEFT: i32 = POND_W + 2;
+    const RIGHT: i32 = WIDTH - 1;
+    const BOTTOM: i32 = HEIGHT - 1;
+    draw_frame(c, (LEFT, RIGHT), (0, BOTTOM), 2);
+    let level = fill * (HEIGHT - 4) / FILL_FULL;
+    for up in 0..level {
+        for x in LEFT + 2..=RIGHT - 2 {
+            if (up + (x - LEFT) / 2) % 6 != 0 {
+                c.set(x, BOTTOM - 2 - up);
+            }
+        }
     }
 }
 
 impl Catch {
-    /// The fish drops from the top of the screen. `age` is the time since the bar filled.
+    /// The fish drops from the top of the screen, and the rest slides in from the sides. `age` is
+    /// the time since the bar filled.
     pub fn draw(&self, c: &mut Canvas, age: u32) {
+        const FISH_X: i32 = 37;
+        const FISH_Y: i32 = 44;
+        const LEFT: i32 = 78;
         let left = DROP_MS.saturating_sub(age) as i32;
         // Fast at first, then settling.
-        let up = HEIGHT * left * left / (DROP_MS * DROP_MS) as i32;
-        c.tall_centered(2 - up, "SUCCESS");
+        let away = |far: i32| far * left * left / (DROP_MS * DROP_MS) as i32;
+        let up = away(HEIGHT);
         match KINDS[self.kind].large {
-            Some(p) => c.picture(p, WIDTH / 2 - p.width / 2, 32 - p.height / 2 - up),
-            None => draw_large_stand_in(c, WIDTH / 2, 32 - up),
+            Some(p) => c.picture(p, FISH_X - p.width / 2, FISH_Y - p.height / 2 - up),
+            None => draw_large_stand_in(c, FISH_X, FISH_Y - up),
         }
-        c.tall_centered(54 - up, text!("{}.{} lb", self.weight / 10, self.weight % 10));
+        let side = away(WIDTH);
+        let mut name = Canvas::new();
+        banner(&mut name, 0, &["SUCCESS"]);
+        // Over the fish as it falls past.
+        for (x, y) in (0..WIDTH - side).flat_map(|x| (0..23).map(move |y| (x, y))) {
+            c.put(x, y, name.get(x + side, y));
+        }
+        let panel = away(WIDTH - LEFT);
+        draw_frame(c, (LEFT + panel, WIDTH - 1 + panel), (27, HEIGHT - 1), 5);
+        readout(c, WIDTH - 4 + panel, 32, 3, self.weight);
+        c.small(WIDTH - 15 + panel, 53, "lb");
     }
 }

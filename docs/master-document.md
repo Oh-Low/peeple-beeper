@@ -468,11 +468,11 @@ To spare the flash memory, new steps are saved after 30 seconds without walking,
 
 ### Fishing
 
-1. A bobber floats on the water. A bite comes after a random 3 to 15 seconds, with a buzz and rougher waves.
+1. A bobber floats on the water. A bite comes after a random 3 to 15 seconds, with a buzz. The bobber is pulled under, the waves get rougher, and the screen, light on dark until then, turns dark on light.
 2. The player has 350 ms to press. A miss starts a new wait.
-3. A hooked fish leads to a view from above the pond. Tipping the pager moves a large crosshair. However the pager was held when the fish was hooked counts as level.
+3. A hooked fish leads to a view from above the pond. The water is dark, inside an uneven bank. Tipping the pager moves a large crosshair, which lights up like a lens while the fish is inside it. However the pager was held when the fish was hooked counts as level.
 4. A bar on the right fills while the fish is inside the crosshair and drains while it is outside. It takes 5 seconds to fill from empty, and 10 to drain from full.
-5. When it is full, a large fish drops in from the top over 600 ms, with "SUCCESS" and a weight. A press then starts again.
+5. When it is full, a large fish drops in from the top over 600 ms, while a banner with "SUCCESS" and a panel with the weight slide in from the sides. A press then starts again.
 
 Weights run from 5.0 to 20.0 lb. Each is the average of four random numbers, so middle weights are common and extremes are rare.
 
@@ -656,7 +656,7 @@ Each board has a separate small program that checks the wiring without the pager
 - **An art converter** turns PNG pictures into the screen's format. An editor extension previews them.
 - **An image packer** makes the file that is dragged onto a board to install the firmware.
 - **Automated tests** cover GPS, messages, pairing, relaying, locating, storage, screens, and the board drivers, on simulated parts.
-- **A side-by-side test** gives this firmware and the earlier C firmware the same random input and compares every screen, sound, and saved byte. It leaves out ringtones, the look of the main menu and the Peeple menu, the frame around the time, Starlina, Speed Lock, and the smaller pictures of the Beeple, which came later, and checks the song maker on its own.
+- **A side-by-side test** gives this firmware and the earlier C firmware the same random input and compares every screen, sound, and saved byte. It leaves out ringtones, the look of Fishing, the main menu, and the Peeple menu, the frame around the time, Starlina, Speed Lock, and the smaller pictures of the Beeple, which came later, and checks the song maker on its own.
 - **3D cases** exist for several versions of the hardware.
 
 The tests run on simulated hardware. They do not cover the code that is particular to each chip.
