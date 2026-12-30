@@ -1,6 +1,8 @@
-//! Checks the wiring without the pager. Everything is on one screen, and the GPS has a second.
-//! The knob sets the contrast, pressing it turns the page, and Back starts and stops pings.
+//! Checks the wiring without the pager. Everything is on one screen, the GPS has a second, and the
+//! compass and tilt sensors are calibrated on a third. The knob sets the contrast, pressing it turns
+//! the page, and Back starts and stops pings. The third page has its own use for both buttons.
 
+use crate::calibrate::Calibration;
 use crate::lcd::{self, Lcd};
 use crate::machine::Machine;
 use crate::motion::{self, Motion};
@@ -44,18 +46,25 @@ impl Write for Row {
     }
 }
 
-struct Page {
+pub(crate) struct Page {
     canvas: Canvas,
     y: i32,
 }
 
 impl Page {
-    fn row(&mut self, text: fmt::Arguments) {
+    pub fn row(&mut self, text: fmt::Arguments) {
         let mut row = Row::default();
         let _ = row.write_fmt(text);
         self.canvas.small(3, self.y, &row.bytes.0[..row.len]);
         self.y += 10;
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum View {
+    Parts,
+    Gps,
+    Calibrate,
 }
 
 #[derive(Default)]
@@ -99,7 +108,8 @@ pub(crate) struct WireTest<P> {
     motion: Motion,
     radios: Radios,
     contrast: Contrast,
-    gps_page: bool,
+    pub view: View,
+    pub calibration: Calibration,
     pinging: bool,
     pinged_at: u32,
     drawn_at: u32,
@@ -127,7 +137,8 @@ impl<P: Port> WireTest<P> {
             motion,
             radios,
             contrast: Contrast { ratio: lcd::RATIO, fine: lcd::CONTRAST },
-            gps_page: false,
+            view: View::Parts,
+            calibration: Calibration::default(),
             pinging: false,
             pinged_at: now,
             drawn_at: now.wrapping_sub(REDRAW_MS),
@@ -142,12 +153,19 @@ impl<P: Port> WireTest<P> {
                     self.contrast.nudge(event == Knob::Clockwise);
                     Lcd::set_contrast(&mut self.m, self.contrast.ratio, self.contrast.fine);
                 }
-                Knob::Press => self.gps_page = !self.gps_page,
+                Knob::Press => self.press(),
                 Knob::Release => {}
             }
         }
         if self.m.port.inputs().back() {
-            self.pinging = !self.pinging;
+            if self.view != View::Calibrate {
+                self.pinging = !self.pinging;
+            } else if self.calibration.back() {
+                self.view = View::Parts;
+            }
+        }
+        if self.view == View::Calibrate {
+            self.calibration.tick(&mut self.m, &self.motion);
         }
 
         if let Some(got) = self.radio.receive(&mut self.m) {
@@ -170,12 +188,28 @@ impl<P: Port> WireTest<P> {
             self.drawn_at = now;
             let mut page = Page { canvas: Canvas::new(), y: 3 };
             page.canvas.frame(0, 0, 128, 64);
-            if self.gps_page {
-                self.draw_gps(&mut page);
-            } else {
-                self.draw_parts(&mut page);
+            match self.view {
+                View::Parts => self.draw_parts(&mut page),
+                View::Gps => self.draw_gps(&mut page),
+                View::Calibrate => self.calibration.draw(&mut page),
             }
             Lcd::show(&mut self.m, &page.canvas);
+        }
+    }
+
+    fn press(&mut self) {
+        match self.view {
+            View::Parts => self.view = View::Gps,
+            View::Gps => {
+                self.view = View::Calibrate;
+                // Sending takes enough current to pull on the compass.
+                self.pinging = false;
+            }
+            View::Calibrate => {
+                if self.calibration.press(self.m.now()) {
+                    self.view = View::Parts;
+                }
+            }
         }
     }
 

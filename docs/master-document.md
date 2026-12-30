@@ -649,7 +649,7 @@ A finished design, replaced by version 3 before any firmware was written. Its ra
 
 ### Wire tests
 
-Each board has a separate small program that checks the wiring without the pager. It shows the battery and USB, the switches, sensor ids and readings, a radio check, and GPS activity. The knob changes the contrast, pressing it shows the GPS page, and Back starts and stops a short test message once a second. Two boards running it count each other's messages. The RP2350 version also buzzes once its clocks run, so a blank screen can be told apart from a chip that did not start.
+Each board has a separate small program that checks the wiring without the pager. It shows the battery and USB, the switches, sensor ids and readings, a radio check, and GPS activity. The knob changes the contrast, pressing it shows the GPS page and then a page that calibrates the compass and tilt sensors in six steps, and Back starts and stops a short test message once a second. Two boards running it count each other's messages. The RP2350 version also buzzes once its clocks run, so a blank screen can be told apart from a chip that did not start.
 
 ## 16. Tools and tests
 
@@ -671,5 +671,6 @@ The tests run on simulated hardware. They do not cover the code that is particul
 **Not confirmed on real hardware**
 
 - Most of the Rust firmware. It starts and runs on the RP2350 board, but its parts have not been checked one by one. It has not been run on the Feather.
-- Which way the tilt sensor faces on either board. Until this is checked, Fishing may steer the wrong way, UPSIDE DOWN in Speed Lock may count the wrong way up, KNOCK KNOCK may not work, and the screen may turn upside down or at the wrong time.
+- North on the RP2350 board. Its compass is corrected for the board's own metal, but has not been checked against a known direction away from other metal.
+- Which way the tilt sensor faces on the Feather. Until this is checked, Fishing may steer the wrong way, UPSIDE DOWN in Speed Lock may count the wrong way up, KNOCK KNOCK may not work, and the screen may turn upside down or at the wrong time.
 - The time-to-full estimate on the RP2350 board. It still uses the Feather's smaller battery and slower charger.

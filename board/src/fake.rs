@@ -90,6 +90,16 @@ pub struct FakePort {
 }
 
 impl FakePort {
+    /// What the tilt and compass sensors read from now on.
+    pub fn sense(&mut self, tilt: [i32; 3], compass: [i32; 3]) {
+        for (sensor, at, reading) in [(0, 0xA8, tilt), (1, 1, compass)] {
+            let bytes = reading.map(|n| (n as i16).to_le_bytes());
+            for (i, &byte) in bytes.as_flattened().iter().enumerate() {
+                self.sensors[sensor].memory.insert(at + i as u8, byte);
+            }
+        }
+    }
+
     pub fn new() -> Self {
         let sensor = |address, memory: &[(u8, u8)]| FakeSensor {
             address,
@@ -216,9 +226,12 @@ impl Port for FakePort {
     const NAME: &'static str = "FAKE";
     const SENSORS: Sensors = Sensors {
         tilt: Chip { address: 0x19, id: (0x0F, 0x11), setup: &[(0x20, 0x57)], readings: 0xA8 },
+        // These four are the RP2350 board's.
+        tilt_signs: [-1, -1, 1],
         compass: Chip { address: 0x2C, id: (0, 0x80), setup: &[(0x0A, 0xCD)], readings: 1 },
-        offset: (0, 0),
-        turned: 21,
+        heading_axes: [1, 0],
+        offset: (186, 614),
+        turned: 0,
     };
     const SPI_HALF_TICKS: u32 = 0;
     const MINUTES_TO_FULL: u32 = 360;

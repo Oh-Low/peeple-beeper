@@ -94,7 +94,30 @@ fn the_sensors_answer() {
     assert_eq!((a.x, a.y, a.z, a.motor), (0, 0, 1000, false));
     b.vibe(100);
     let h = b.heading().unwrap();
-    assert_eq!((h.tilt_deg, h.still, h.motor, h.degrees), (0, true, true, 45 - 21));
+    assert_eq!((h.tilt_deg, h.still, h.motor, h.degrees), (0, true, true, 58));
+}
+
+/// What the RP2350 board read on 2026-12-30, on the wire test's third page.
+#[test]
+fn the_sensors_face_the_right_way() {
+    let mut b = board();
+    let raw = |thousandths: [i32; 3]| thousandths.map(|n| n * 16384 / 1000);
+    let mut accel = |read| {
+        b.m.port.sense(raw(read), [0; 3]);
+        let a = b.accel().unwrap();
+        [a.x, a.y, a.z].map(|n| (n as f32 / 1000.0).round() as i32)
+    };
+    assert_eq!(accel([-35, -9, 996]), [0, 0, 1], "flat");
+    assert_eq!(accel([-14, -1001, -18]), [0, 1, 0], "on its bottom edge");
+    assert_eq!(accel([981, 3, 30]), [-1, 0, 0], "on its right edge");
+
+    // Turning from north to east raises the heading. The marks for the two were rough.
+    let mut heading = |read| {
+        b.m.port.sense(raw([-35, -9, 996]), read);
+        b.heading().unwrap().degrees
+    };
+    assert_eq!(heading([1326, -1293, -1907]), 332);
+    assert_eq!(heading([938, 663, -2032]), 47);
 }
 
 #[test]
@@ -188,4 +211,89 @@ fn the_wire_test_runs() {
     assert_eq!(t.m.port.radio.sent, [[0x50, 0x42, 1, 0], [0x50, 0x42, 1, 1]]);
     press(&mut t, true, false);
     run(&mut t);
+}
+
+/// Sensors that sit a quarter turn around, on a board that pulls the compass by (150, -80).
+#[test]
+fn the_calibration_page_lists_what_it_read() {
+    const G: i32 = 16384;
+    let mut t = WireTest::start(FakePort::new());
+    let mut switches = Inputs::new();
+    let mut tap = |t: &mut WireTest<FakePort>, back: bool| {
+        for now in 0..100 {
+            let held = (30..60).contains(&now);
+            let s = Switches { a: true, b: true, press: !held || back, back: !(held && back) };
+            switches.sample(now, s, &t.m.port.inputs);
+        }
+    };
+    let run = |t: &mut WireTest<FakePort>, ms: u32| {
+        let until = t.m.now() + ms;
+        while t.m.now() < until {
+            t.step();
+            t.m.port.time_us.set(t.m.port.time_us.get() + 1000);
+        }
+    };
+    let compass = |degrees: i32| {
+        let (sin, cos) = (degrees as f64).to_radians().sin_cos();
+        [(700.0 * cos) as i32 + 150, (700.0 * sin) as i32 - 80, 400]
+    };
+    let (flat, up, side) = ([0, 0, G], [G, 0, 0], [0, G, 0]);
+
+    tap(&mut t, false);
+    run(&mut t, 10);
+    tap(&mut t, false);
+    run(&mut t, 300);
+    print(&t.m.port.glass);
+
+    // A step that moves is not taken.
+    tap(&mut t, false);
+    t.m.port.sense(flat, compass(0));
+    run(&mut t, 1300);
+    t.m.port.sense([G / 4, 0, G], compass(0));
+    run(&mut t, 1000);
+    print(&t.m.port.glass);
+    assert_eq!(t.calibration.step, 0);
+
+    for (i, tilt) in [flat, up, side].into_iter().enumerate() {
+        t.m.port.sense(tilt, compass(0));
+        tap(&mut t, false);
+        run(&mut t, 3000);
+        assert_eq!((t.calibration.step, t.calibration.tilts[i]), (i + 1, tilt));
+    }
+    // Still on its edge, so the compass does not count yet.
+    tap(&mut t, false);
+    run(&mut t, 100);
+    assert!(t.calibration.step == 3 && t.calibration.circles.is_none());
+    for degrees in (0..720).step_by(5) {
+        t.m.port.sense(flat, compass(degrees));
+        run(&mut t, 40);
+    }
+    run(&mut t, 250);
+    print(&t.m.port.glass);
+    assert_eq!(t.calibration.circles, Some([(-550, 850), (-780, 620)]));
+    // Lifting it off the table changes nothing.
+    t.m.port.sense(up, [5000; 3]);
+    run(&mut t, 100);
+    assert_eq!(t.calibration.circles, Some([(-550, 850), (-780, 620)]));
+    tap(&mut t, false);
+    run(&mut t, 10);
+
+    for degrees in [0, 90] {
+        t.m.port.sense(flat, compass(degrees));
+        tap(&mut t, false);
+        run(&mut t, 3000);
+    }
+    print(&t.m.port.glass);
+    assert_eq!(t.calibration.compasses[4..], [[850, -80, 400], [150, 620, 400]]);
+
+    // Back undoes one step, and a press on the last page goes to the first.
+    tap(&mut t, true);
+    run(&mut t, 10);
+    assert_eq!(t.calibration.step, 5);
+    tap(&mut t, false);
+    run(&mut t, 3000);
+    tap(&mut t, false);
+    run(&mut t, 10);
+    assert!(t.view == crate::wire_test::View::Parts);
+    assert!(t.m.port.radio.sent.is_empty());
 }

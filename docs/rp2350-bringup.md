@@ -88,7 +88,39 @@ The Rust pager image starts. The rest has not been confirmed one by one.
 
 ## After it boots
 
-- [ ] Calibrate the magnetometer for this board. Breadboard and v2 offsets do not transfer.
-- [ ] Calibrate true north, south, east, and west.
+- [x] Check which way both sensors face, and find the magnetometer's offset. Done on one board on 2026-12-30, by the steps below. Each board may need its own offset.
+- [ ] Check north outdoors. Turned to north and east, that board read 24° and 41° too low. The field was also about 0.45 G along the ground, stronger than the Earth's, so something nearby may have been pulling on it. `turned` stays 0, which is how the chip sits by its datasheet, until this is checked. The heading is on the wire test's second page.
 - [ ] Force a sky wait on first boot so the receiver can take its first satellite fix.
 - [ ] Check that the heading holds steady while the motor runs, and that the 400 ms wait after a vibe is still long enough.
+
+## Calibrating the sensors
+
+The wire test's third page does this. Press the knob twice to reach it. Run on the battery, in the case if there is one, and away from metal, magnets, speakers, and computers. Have a compass for north and east, and keep it a hand's width away.
+
+| Step | What to do |
+| --- | --- |
+| 1 | Lay it flat, screen up, and press the knob |
+| 2 | Stand it on its bottom edge and press |
+| 3 | Stand it on its right edge and press |
+| 4 | Lay it flat and turn it slowly through two full circles, then press. The two numbers stop growing once it has been all the way around |
+| 5 | Lay it flat with the top edge toward north and press |
+| 6 | Lay it flat with the top edge toward east and press |
+
+After a press it waits a second, then reads for a second. If it moved, it asks again. Back undoes a step. The last page lists the readings:
+
+| Row | Meaning |
+| --- | --- |
+| `FLAT`, `BOTTOM`, `RIGHT` | Tilt X, Y, Z in thousandths of a g, as the chip gives them. After `tilt_signs` in `SENSORS`, they should be about `0 0 1000`, `0 1000 0`, and `-1000 0 0` |
+| `TURN` | The least and most compass X, then the least and most Y. The `offset` in `SENSORS` is minus the middle of each |
+| `NORTH`, `EAST` | Compass X, Y, Z. With the offset added, they give `turned`, and `heading_axes`, which makes the heading rise clockwise |
+
+The readings are lost when the power goes off. The first board read:
+
+```
+FLAT -35 -9 996
+BOTTOM -14 -1001 -18
+RIGHT 981 3 30
+TURN -1881 1509 -2285 1058
+NORTH 1326 -1293 -1907
+EAST 938 663 -2032
+```

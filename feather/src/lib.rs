@@ -342,12 +342,14 @@ impl Port for Chip {
             setup: &[(0x20, 0x57), (0x23, 0x88)],
             readings: 0x28 | 0x80,
         },
+        tilt_signs: [1, 1, 1],
         compass: board::Chip {
             address: 0x1E,
             id: (0x4F, 0x40),
             setup: &[(0x60, 0x00), (0x62, 0x10)],
             readings: 0x68 | 0x80,
         },
+        heading_axes: [0, 1],
         offset: (275, 45),
         turned: 21,
     };

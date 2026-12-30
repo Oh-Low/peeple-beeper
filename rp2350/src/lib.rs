@@ -380,13 +380,18 @@ impl Port for Chip {
             setup: &[(0x20, 0x57), (0x23, 0x88)],
             readings: 0x28 | 0x80,
         },
+        // Its X points at the left edge and its Y at the bottom.
+        tilt_signs: [-1, -1, 1],
         compass: board::Chip {
             address: 0x2C,
             id: (0x00, 0x80),
             setup: &[(0x29, 0x06), (0x0B, 0x08), (0x0A, 0xCD)],
             readings: 0x01,
         },
-        offset: (0, 0),
+        // Its X points at the top edge and its Y at the left.
+        heading_axes: [1, 0],
+        // From one board, on 2026-12-30.
+        offset: (186, 614),
         turned: 0,
     };
     /// The radio takes up to 16 MHz. With what the program adds, this is a few.

@@ -6,7 +6,7 @@ use beeper::hal::{Accel, Heading};
 use beeper::util::isqrt;
 
 /// Counts for the pull of the Earth.
-const ONE_G: i32 = 16384;
+pub(crate) const ONE_G: i32 = 16384;
 
 /// A chip on the lines.
 pub struct Chip {
@@ -22,8 +22,13 @@ pub struct Chip {
 /// Which chips a board has, and how its compass is off.
 pub struct Sensors {
     pub tilt: Chip,
+    /// Turns the tilt chip's X, Y, and Z into the pager's, which `Accel` describes.
+    pub tilt_signs: [i32; 3],
     pub compass: Chip,
-    /// Added to the compass readings, to undo what the board's own metal does.
+    /// The heading is the angle from the second of these compass readings toward the first. The
+    /// order depends on which way the chip faces: turning clockwise has to raise it.
+    pub heading_axes: [usize; 2],
+    /// Added to the compass's X and Y, to undo what the board's own metal does.
     pub offset: (i32, i32),
     /// Taken from the heading, for how the compass is turned on the board.
     pub turned: i32,
@@ -51,7 +56,9 @@ impl Motion {
     }
 
     pub fn accel<P: Port>(&self, m: &mut Machine<P>) -> Option<Accel> {
-        let [x, y, z] = self.tilt(m)?.map(|n| (n * 1000 / ONE_G) as i16);
+        let tilt = self.tilt(m)?;
+        let [x, y, z] = [0, 1, 2]
+            .map(|i| (tilt[i] * P::SENSORS.tilt_signs[i] * 1000 / ONE_G) as i16);
         Some(Accel { x, y, z, motor: m.motor_running() })
     }
 
@@ -60,8 +67,9 @@ impl Motion {
             return None;
         }
         let [x, y, z] = self.tilt(m)?.map(i64::from);
-        let [north, east, _] = self.compass(m)?;
+        let [cx, cy, _] = self.compass(m)?;
         let (dx, dy) = P::SENSORS.offset;
+        let [toward, from] = P::SENSORS.heading_axes.map(|i| [cx + dx, cy + dy][i]);
         // Moving adds to the pull of the Earth, or takes from it.
         let pull = x * x + y * y + z * z;
         let share = |percent: i64| (ONE_G as i64 * percent / 100).pow(2);
@@ -69,7 +77,7 @@ impl Motion {
             tilt_deg: angle(isqrt(x * x + y * y) as i32, z.abs() as i32),
             still: pull > share(85) && pull < share(115),
             motor: m.motor_running(),
-            degrees: (angle(north + dx, east + dy) - P::SENSORS.turned).rem_euclid(360),
+            degrees: (angle(toward, from) - P::SENSORS.turned).rem_euclid(360),
         })
     }
 }
