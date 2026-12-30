@@ -6,7 +6,7 @@ use super::stats::{Stat, BEST_FRIEND, FOR_GAME};
 use super::{menus, Go, Screen, Ui};
 use crate::canvas::{width, wrap, Canvas, Font, Pane, WIDTH};
 use crate::games::music::Pick;
-use crate::games::speed_lock;
+use crate::games::{fishing, speed_lock};
 use crate::hal::Hal;
 use crate::mascots;
 use crate::sketches;
@@ -170,7 +170,7 @@ impl Ui {
             self.beeple.inside = true;
         } else if self.beeple.tab() == Tab::Games {
             match self.beeple.game {
-                FISHING => self.fishing.start(hal),
+                FISHING => self.fishing.show_title(),
                 FARMING => self.farming.start(now),
                 MUSIC => {
                     self.music.play(&self.rings[self.mascot], now);
@@ -185,7 +185,10 @@ impl Ui {
     pub(super) fn back_beeple(&mut self, hal: &mut dyn Hal) {
         if self.music.open {
             self.music.back(hal);
-        } else if self.lock.playing() && self.lock.back(hal) {
+        } else if self.fishing.playing() && self.fishing.back(hal)
+            || self.lock.playing() && self.lock.back(hal)
+        {
+            // Up one level, and still in the game.
         } else if self.is_in_game() {
             self.stop_games(hal);
         } else {
@@ -324,9 +327,17 @@ impl Ui {
         self.screen == Screen::Beeple && self.fishing.playing()
     }
 
+    pub fn is_on_fishing_title(&self) -> bool {
+        self.is_fishing() && self.fishing.is_on_title()
+    }
+
     pub(super) fn draw_beeple(&self, c: &mut Canvas, now: u32) {
         if self.music.open {
             return self.music.draw(c);
+        }
+        if self.fishing.is_on_title() {
+            let caught = self.stats.live.ever[self.mascot][Stat::Fish as usize];
+            return fishing::draw_title(c, now, count_text(caught));
         }
         if self.fishing.playing() {
             return self.fishing.draw(c, now);

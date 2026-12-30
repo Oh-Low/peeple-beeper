@@ -273,7 +273,14 @@ impl Pair {
             let top_left = self.now.wrapping_sub(ms) < self.top_slides[i];
             let had_time = self.has_time(i);
             let had_mascot = self.has_mascot(i);
+            let was_fishing = self.field.units[i].beeper.ui.is_fishing();
             self.field.tick(i, self.now, self.clock);
+            // The C version has no opening page for Fishing, so go straight past it.
+            if self.field.units[i].beeper.ui.is_on_fishing_title() {
+                let machine = &mut self.field.units[i].machine;
+                if was_fishing { machine.push_back() } else { machine.push_knob(Knob::Press) }
+                self.field.tick(i, self.now, self.clock);
+            }
             if before || self.is_restyled(i) || left && self.screen(i) != screen {
                 self.restyled[i] = self.now + 250;
             }

@@ -1,7 +1,9 @@
 //! Waiting for a bite, and hooking it in time. The fight itself is in [`super::pond`].
 
-use super::pond::{Catch, Pond, DROP_MS};
-use crate::canvas::Canvas;
+use super::panel::{draw_bar, draw_stripes, RIGHT};
+use super::pond::{self, Catch, Pond, DROP_MS};
+use super::sign;
+use crate::canvas::{width, Canvas, HEIGHT, WIDTH};
 use crate::hal::{roll, Hal};
 use crate::sketches;
 use crate::util::{elapsed, reached};
@@ -13,6 +15,8 @@ const WAIT_SPAN_MS: u32 = 12001;
 
 enum Phase {
     Off,
+    /// The opening page.
+    Title,
     Calm { bite_at: u32 },
     Bite { since: u32 },
     Fight(Pond),
@@ -30,6 +34,24 @@ impl Fishing {
 
     pub fn playing(&self) -> bool {
         !matches!(self.phase, Phase::Off)
+    }
+
+    pub fn is_on_title(&self) -> bool {
+        matches!(self.phase, Phase::Title)
+    }
+
+    pub fn show_title(&mut self) {
+        self.phase = Phase::Title;
+    }
+
+    /// Goes up one level. False when there is none, so the game is to be left.
+    pub fn back(&mut self, hal: &mut dyn Hal) -> bool {
+        if self.is_on_title() {
+            return false;
+        }
+        hal.vibe(0);
+        self.show_title();
+        true
     }
 
     pub fn fighting(&self) -> bool {
@@ -53,6 +75,7 @@ impl Fishing {
 
     pub fn press(&mut self, hal: &mut dyn Hal) {
         match self.phase {
+            Phase::Title => self.start(hal),
             Phase::Bite { .. } => {
                 hal.vibe(0);
                 self.phase = Phase::Fight(Pond::new(hal));
@@ -124,6 +147,40 @@ impl Fishing {
 }
 
 // --- Drawing ---
+
+/// `caught` is how many fish the chosen Beeple has.
+pub fn draw_title(c: &mut Canvas, now: u32, caught: impl AsRef<[u8]>) {
+    const ROW: i32 = 27;
+    let caught = caught.as_ref();
+    sign::draw(c, &sign::FISHING);
+    c.small(5, ROW + 2, "start game");
+    c.rows(53, ROW + 3, &RIGHT);
+    draw_bar(c, ROW);
+    c.small(5, 42, caught);
+    c.small(5 + width(caught) + 3, 42, "caught");
+    draw_stripes(c, 55);
+    draw_float(c, now);
+}
+
+/// The bobber from the side, with a fish going by under it.
+fn draw_float(c: &mut Canvas, now: u32) {
+    const X: i32 = 76;
+    const SURFACE: i32 = 47;
+    const BOB: [i32; 8] = [0, 0, 1, 1, 1, 0, 0, -1];
+    const CREST: [i32; 8] = [0, 0, -1, -1, -1, 0, 1, 1];
+    let bob = BOB[(now / 300 % 8) as usize];
+    c.rows(X, 26 + bob, &sketches::BOBBER);
+    c.line(X + 10, 26 + bob, X + 5, 24);
+    // It leans the same way as the stripes.
+    let left = |y: i32| 70 - (y - SURFACE) / 2;
+    for x in left(HEIGHT)..WIDTH {
+        let top = SURFACE + CREST[((x as u32 + now / 150) % 8) as usize];
+        // A light edge, since the bobber is as dark as the water.
+        c.erase(x, top - 1, 1, HEIGHT - top + 1);
+        (top..HEIGHT).filter(|&y| x >= left(y)).for_each(|y| c.set(x, y));
+    }
+    pond::draw_passing(c, now, (left(SURFACE), WIDTH), 56);
+}
 
 /// A rounded square, 127 across from the middle, starting near the right edge.
 #[rustfmt::skip]

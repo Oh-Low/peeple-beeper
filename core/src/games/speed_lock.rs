@@ -1,7 +1,7 @@
 //! Crack a safe by feel. Each direction says which way to turn the dial and how many times to pass
 //! a number that is not shown. The motor runs each time that number is under the arrow.
 
-use super::panel::{self, draw_frame, turn_of};
+use super::panel::{self, draw_bar, draw_frame, draw_stripes, turn_of, RIGHT};
 use super::steps_due;
 use crate::canvas::{width, Canvas, WIDTH};
 use crate::hal::{between, roll, Hal};
@@ -656,7 +656,7 @@ impl SpeedLock {
 }
 
 static LEFT: [&str; 5] = ["..##", ".##.", "##..", ".##.", "..##"];
-static RIGHT: [&str; 5] = ["##..", ".##.", "..##", ".##.", "##.."];
+
 
 fn draw_step(c: &mut Canvas, y: i32, step: Step) {
     const LEFT_X: i32 = 4;
@@ -681,23 +681,6 @@ fn draw_step(c: &mut Canvas, y: i32, step: Step) {
             // The compass needs it.
             c.small(END + 1 - width("flat"), y, "flat");
         }
-    }
-}
-
-/// Slanted, from the left edge to where the list ends.
-fn draw_stripes(c: &mut Canvas, y: i32) {
-    for x in (0..58).step_by(6) {
-        for row in 0..7 {
-            c.hline(x + 6 - row, y + row, 3);
-        }
-    }
-    c.erase(60, y, 6, 7);
-}
-
-/// A solid bar with a cut corner, over what is drawn there.
-fn draw_bar(c: &mut Canvas, y: i32) {
-    for row in 0..11 {
-        c.invert(1, y + row, 59 - (row - 7).max(0), 1);
     }
 }
 

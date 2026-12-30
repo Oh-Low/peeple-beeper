@@ -16,6 +16,25 @@ pub fn draw_frame(c: &mut Canvas, (left, right): (i32, i32), (top, bottom): (i32
     }
 }
 
+pub static RIGHT: [&str; 5] = ["##..", ".##.", "..##", ".##.", "##.."];
+
+/// Slanted, from the left edge to where the list ends.
+pub fn draw_stripes(c: &mut Canvas, y: i32) {
+    for x in (0..58).step_by(6) {
+        for row in 0..7 {
+            c.hline(x + 6 - row, y + row, 3);
+        }
+    }
+    c.erase(60, y, 6, 7);
+}
+
+/// A solid bar with a cut corner, over what is drawn there.
+pub fn draw_bar(c: &mut Canvas, y: i32) {
+    for row in 0..11 {
+        c.invert(1, y + row, 59 - (row - 7).max(0), 1);
+    }
+}
+
 /// The words at twice the size, leaning to the right, on a bar that leans too. 23 high.
 pub fn banner(c: &mut Canvas, top: i32, words: &[&str]) {
     const GAP: i32 = 5;

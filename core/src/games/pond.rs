@@ -1,7 +1,8 @@
 //! The fight after a hook: a pond seen from above, a fish, and a crosshair moved by tipping the
 //! pager.
 
-use super::panel::{banner, draw_frame, readout, turn_of};
+use super::panel::{draw_frame, readout, turn_of};
+use super::sign;
 use super::{per_step, steps_due, PX};
 use crate::canvas::{Canvas, Picture, HEIGHT, WIDTH};
 use crate::hal::{roll, Hal};
@@ -226,13 +227,7 @@ impl Pond {
     pub fn draw(&self, c: &mut Canvas) {
         let (x, y) = self.fish.at.pixel();
         let mut fish = Canvas::new();
-        match KINDS[self.kind].small {
-            Some(p) => {
-                let flip = self.fish.facing.x < 0;
-                fish.picture_flipped(p, x - p.width / 2, y - p.height / 2, flip, false)
-            }
-            None => draw_small_stand_in(&mut fish, &self.fish),
-        }
+        draw_small(&mut fish, &KINDS[self.kind], &self.fish);
         draw_water(c);
         draw_waves(c, self.at, x, y);
         // The edge first, all the way round.
@@ -294,6 +289,41 @@ fn draw_water(c: &mut Canvas) {
     for (x, y) in (0..POND_W).flat_map(|x| (0..POND_H).map(move |y| (x, y))) {
         if is_water(x, y) {
             c.set(x, y);
+        }
+    }
+}
+
+fn draw_small(c: &mut Canvas, kind: &Kind, fish: &Swim) {
+    let (x, y) = fish.at.pixel();
+    match kind.small {
+        Some(p) => {
+            c.picture_flipped(p, x - p.width / 2, y - p.height / 2, fish.facing.x < 0, false)
+        }
+        None => draw_small_stand_in(c, fish),
+    }
+}
+
+/// A fish that crosses dark water from one side to the other, and later comes back. Nothing is drawn
+/// outside of `left` to `right`.
+pub fn draw_passing(c: &mut Canvas, now: u32, (left, right): (i32, i32), y: i32) {
+    const CROSS_MS: u32 = 5000;
+    /// Out of sight on each side.
+    const PAST: i32 = 14;
+    let (trip, t) = (now / CROSS_MS, (now % CROSS_MS) as i32);
+    let gone = (right - left + 2 * PAST) * PX / 8 * t / (CROSS_MS as i32 / 8);
+    let way = if trip.is_multiple_of(2) { 1 } else { -1 };
+    let from = if way > 0 { left - PAST } else { right + PAST };
+    let fish = Swim {
+        at: Point { x: from * PX + way * gone, y: y * PX },
+        facing: Point { x: way * PX, y: 0 },
+        beat: (now / 8 % 100) as i32,
+        ..Swim::default()
+    };
+    let mut shape = Canvas::new();
+    draw_small(&mut shape, &KINDS[trip as usize / 2 % KINDS.len()], &fish);
+    for (x, y) in (left..right).flat_map(|x| (y - 8..=y + 8).map(move |y| (x, y))) {
+        if shape.get(x, y) {
+            c.put(x, y, false);
         }
     }
 }
@@ -448,9 +478,9 @@ impl Catch {
         }
         let side = away(WIDTH);
         let mut name = Canvas::new();
-        banner(&mut name, 0, &["SUCCESS"]);
+        sign::draw(&mut name, &sign::SUCCESS);
         // Over the fish as it falls past.
-        for (x, y) in (0..WIDTH - side).flat_map(|x| (0..23).map(move |y| (x, y))) {
+        for (x, y) in (0..WIDTH - side).flat_map(|x| (0..=sign::BOTTOM).map(move |y| (x, y))) {
             c.put(x, y, name.get(x + side, y));
         }
         let panel = away(WIDTH - LEFT);

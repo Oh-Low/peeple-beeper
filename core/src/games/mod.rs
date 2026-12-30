@@ -5,6 +5,7 @@ pub mod fishing;
 pub mod music;
 mod panel;
 pub mod pond;
+mod sign;
 pub mod speed_lock;
 
 /// Games move in steps of this long, however often the screen is drawn.

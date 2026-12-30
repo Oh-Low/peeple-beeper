@@ -459,6 +459,28 @@ fn carrots_and_flights_are_counted() {
     assert!(friendship(&bench, 0) >= 24);
 }
 
+#[test]
+fn fishing_opens_on_a_page_that_back_returns_to() {
+    let mut bench = Bench::new(&[0]);
+    let at = |bench: &Bench| {
+        let ui = &bench.field.units[0].beeper.ui;
+        (ui.is_fishing(), ui.is_on_fishing_title())
+    };
+    bench.hands(0, "ddddpddpp");
+    assert_eq!(at(&bench), (true, true));
+    // Nothing bites until it is started.
+    bench.run(20_000);
+    bench.hands(0, "du");
+    assert_eq!(at(&bench), (true, true));
+    bench.hands(0, "p");
+    assert_eq!(at(&bench), (true, false));
+    bench.hands(0, "b");
+    assert_eq!(at(&bench), (true, true));
+    bench.hands(0, "b");
+    assert_eq!(at(&bench), (false, false));
+    assert_eq!(bench.screen(0), Screen::Beeple);
+}
+
 /// Does what the lock on the first pager says, up to the last press.
 fn crack(bench: &mut Bench) {
     let steps = bench.field.units[0].beeper.ui.lock.steps().to_vec();
