@@ -3,7 +3,7 @@
 use beeper::gps::Offset;
 use beeper::hal::{Date, Knob, WallClock};
 use beeper::ui::Screen;
-use parity::{without_rings, Pair};
+use parity::{as_c, Pair};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -69,7 +69,7 @@ fn run(seed: u64, steps: u32, seen: &mut HashMap<String, u32>) {
     let mut trips = [""; 3];
     for step in 0..steps {
         if restarts && step % 1500 == 1499 {
-            let saved: Vec<_> = pair.field.units.iter().map(|u| without_rings(&u.machine.saved)).collect();
+            let saved: Vec<_> = pair.field.units.iter().map(|u| as_c(&u.machine.saved)).collect();
             let clock = pair.clock;
             pair = Pair::new(&places, &saved);
             pair.clock = clock;
@@ -283,6 +283,13 @@ fn old_save(dice: &mut Dice, version: u8) -> Vec<u8> {
             out.extend([1 + dice.roll(12) as u8, 1 + dice.roll(28) as u8]);
         }
     }
+    /// Some that neither version knows, but not Starlina, which only one does.
+    fn mascot(dice: &mut Dice) -> u8 {
+        match dice.roll(14) as u8 {
+            12 => 200,
+            n => n,
+        }
+    }
     let mut out = b"PB01".to_vec();
     out.push(version);
     bytes(dice, &mut out, 8);
@@ -294,7 +301,7 @@ fn old_save(dice: &mut Dice, version: u8) -> Vec<u8> {
         text(dice, &mut out, 15);
         bytes(dice, &mut out, 16 + 4);
         if version >= 8 {
-            out.push(dice.roll(14) as u8);
+            out.push(mascot(dice));
         }
     }
     let quick = dice.roll(4) as u8;
@@ -343,7 +350,7 @@ fn old_save(dice: &mut Dice, version: u8) -> Vec<u8> {
     }
     (4..=6).filter(|&v| version >= v).for_each(|_| out.push(dice.roll(2) as u8));
     if version >= 7 {
-        out.push(dice.roll(14) as u8);
+        out.push(mascot(dice));
     }
     if version >= 9 {
         out.push(dice.roll(if version >= 11 { 6 } else { 2 }) as u8);

@@ -89,6 +89,12 @@ impl Ui {
         }
     }
 
+    /// Whether the knob changes the chosen Beeple.
+    pub fn is_picking_beeple(&self) -> bool {
+        let page = &self.beeple;
+        self.screen == Screen::Beeple && !self.is_in_game() && page.inside && page.tab() == Tab::Select
+    }
+
     pub(super) fn turn_beeple(&mut self, now: u32, dir: i32) {
         if self.fishing.playing() {
             return;

@@ -16,7 +16,9 @@ use crate::ui::Ui;
 use crate::util::{Name, Text};
 
 const MAGIC: [u8; 4] = *b"PB01";
-const VERSION: u8 = 19;
+const VERSION: u8 = 20;
+/// How many Beeple there were before version 20, which keeps the number.
+const FIRST_BEEPLE: usize = 12;
 /// Stands for a time, a mascot, or a signal strength that is not known.
 const NO_TIME: u8 = 255;
 const NO_MASCOT: u8 = 255;
@@ -150,6 +152,7 @@ fn write_all(w: &mut Writer, link: &Link, ui: &Ui) {
     w.u8(ui.zone as u8);
 
     let Tally { ever, today, day } = &ui.steps.saved;
+    w.u8(mascots::COUNT as u8);
     ever.iter().chain(today).for_each(|&n| w.u32(n));
     w.u8(day.known as u8);
     w.u16(day.minute);
@@ -278,9 +281,10 @@ impl Reader<'_> {
         })
     }
 
-    fn counts(&mut self) -> Option<[u32; mascots::COUNT]> {
+    /// One for each of the first `beeple`.
+    fn counts(&mut self, beeple: usize) -> Option<[u32; mascots::COUNT]> {
         let mut out = [0; mascots::COUNT];
-        for n in &mut out {
+        for n in &mut out[..beeple] {
             *n = self.u32()?;
         }
         Some(out)
@@ -371,8 +375,10 @@ fn read_all(bytes: &[u8], mut keep: Option<(&mut Link, &mut Ui)>) -> Option<()> 
         n => LightMode::from_saved(n),
     };
     let zone = r.since(10, 0, Reader::u8)? as i8;
-    let ever = r.since(12, [0; mascots::COUNT], Reader::counts)?;
-    let today = r.since(13, [0; mascots::COUNT], Reader::counts)?;
+    let beeple = r.since(20, FIRST_BEEPLE, |r| r.u8().map(usize::from))?;
+    let beeple = r.count(beeple, mascots::COUNT)?;
+    let ever = r.since(12, [0; mascots::COUNT], |r| r.counts(beeple))?;
+    let today = r.since(13, [0; mascots::COUNT], |r| r.counts(beeple))?;
     let mut day = r.since(13, Day::default(), |r| {
         let (known, minute, zone) = (r.flag()?, r.u16()?, r.u8()? as i8);
         Some(Day { known, minute, zone, ..Day::default() })
@@ -398,7 +404,10 @@ fn read_all(bytes: &[u8], mut keep: Option<(&mut Link, &mut Ui)>) -> Option<()> 
             ui.songs.push(song);
         }
     }
-    for i in 0..mascots::COUNT {
+    if let Some((_, ui)) = &mut keep {
+        ui.rings = [Song::EMPTY; mascots::COUNT];
+    }
+    for i in 0..beeple {
         // Version 18 had the name of a saved song.
         let name: Name = if r.version == 18 { r.text()? } else { Name::EMPTY };
         let ring = r.since(19, Song::EMPTY, Reader::song)?;

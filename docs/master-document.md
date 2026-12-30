@@ -30,7 +30,7 @@ The Peeple Beeper is a handheld pager that needs no phone, network, or account. 
 - find each other, with a distance and an arrow;
 - pass along messages for other pagers, so a message can travel further than one radio can reach.
 
-It also has twelve mascots called Beeple, a step counter, two games, and a small music maker.
+It also has thirteen mascots called Beeple, a step counter, two games, and a small music maker.
 
 A pager has a 128 × 64 black and white screen, a knob that turns and presses, a Back button, a long range (LoRa) radio, GPS, a compass and tilt sensor, a vibration motor, a small speaker, a backlight, and a rechargeable battery.
 
@@ -437,7 +437,7 @@ A timed backlight restarts with each knob turn, press, Back, or notice. It also 
 
 ### Beeple
 
-There are twelve mascots: Voidfarer, Octohat, Camnon, Vibey Eye, Alleycat, Beep Bop, Dino, Midge, Oscar, Robort v2, Spooder, and Teef. The chosen one appears on the menus, and on the other person's screen with each message. All mascots show the same placeholder description for now.
+There are thirteen mascots: Voidfarer, Octohat, Camnon, Vibey Eye, Alleycat, Beep Bop, Dino, Midge, Oscar, Robort v2, Spooder, Teef, and Starlina. The C firmware has only the first twelve. The chosen one appears on the menus, and on the other person's screen with each message. All mascots show the same placeholder description for now.
 
 ### Stats
 
@@ -509,7 +509,7 @@ Each mascot rings with the last song that was open in the song maker while it wa
 
 ## 13. What is saved
 
-Everything is stored as one block of at most 100 KB. The current format is version 19. The C firmware reads only up to version 17. A new firmware must read all versions from 1 to 19, filling in defaults for whatever an older version lacks.
+Everything is stored as one block of at most 100 KB. The current format is version 20. The C firmware reads only up to version 17. A new firmware must read all versions from 1 to 20, filling in defaults for whatever an older version lacks.
 
 A block is used only if every part of it is valid and nothing is left over. Otherwise the pager starts fresh. It is written only when its contents change.
 
@@ -530,11 +530,11 @@ Numbers have their lowest byte first. Text is stored as a length byte and then i
 | 11 | Chosen mascot | 7 |
 | 12 | Backlight: off, 30 s, 1 min, 5 min, on, as 0 to 4. Before version 11 it was only off or on | 9 |
 | 13 | Time zone | 10 |
-| 14 | All-time steps, 4 for each of the 12 mascots | 12 |
+| 14 | Number of mascots, then all-time steps, 4 for each mascot. Before version 20 there was no number, and 12 mascots | 12, number 20 |
 | 15 | Today's steps in the same form, then: day known, minute of the day 2, time zone | 13 |
 | 16 | Date of today's steps: year 2, month, day | 14 |
 | 17 | Number of songs. Each: name, tempo, key, slide, then 2 for each of the 16 beats | 15 |
-| 18 | For each of the 12 mascots, the last song open with it, in the same form with no name. Version 18 had only the name of a saved song | 18 |
+| 18 | For each mascot, the last song open with it, in the same form with no name. Version 18 had only the name of a saved song | 18 |
 
 Outbox status is 0 for sending, 1 for sent, and 2 for failed. A message that was still being sent at power off loads as failed.
 
@@ -598,7 +598,7 @@ Each board has a separate small program that checks the wiring without the pager
 - **An art converter** turns PNG pictures into the screen's format. An editor extension previews them.
 - **An image packer** makes the file that is dragged onto a board to install the firmware.
 - **Automated tests** cover GPS, messages, pairing, relaying, locating, storage, screens, and the board drivers, on simulated parts.
-- **A side-by-side test** gives this firmware and the earlier C firmware the same random input and compares every screen, sound, and saved byte. It leaves out ringtones, the look of the main menu and the Peeple menu, and the frame around the time, which came later, and checks the song maker on its own.
+- **A side-by-side test** gives this firmware and the earlier C firmware the same random input and compares every screen, sound, and saved byte. It leaves out ringtones, the look of the main menu and the Peeple menu, the frame around the time, and Starlina, which came later, and checks the song maker on its own.
 - **3D cases** exist for several versions of the hardware.
 
 The tests run on simulated hardware. They do not cover the code that is particular to each chip.

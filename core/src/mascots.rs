@@ -9,7 +9,7 @@ pub struct Mascot {
     pub picture: &'static Picture,
 }
 
-pub const COUNT: usize = 12;
+pub const COUNT: usize = 13;
 
 pub static ALL: [Mascot; COUNT] = [
     Mascot { name: "Voidfarer", picture: &art::VOIDFARERS },
@@ -24,4 +24,5 @@ pub static ALL: [Mascot; COUNT] = [
     Mascot { name: "Robort v2", picture: &art::ROBOT },
     Mascot { name: "Spooder", picture: &art::SPOODER },
     Mascot { name: "Teef", picture: &art::TEEF },
+    Mascot { name: "Starlina", picture: &art::STARLINA },
 ];

@@ -23,7 +23,7 @@ const MASCOT_SIZE: usize = 64;
 
 /// Their files, and what the pager calls them. A new one also needs a row at the end of
 /// `core/src/mascots.rs`, for its name on the screen.
-const KNOWN: [(&str, &str); 12] = [
+const KNOWN: [(&str, &str); 13] = [
     ("Voidfarers V1.png", "VOIDFARERS"),
     ("OctoHat.png", "OCTOHAT"),
     ("camnon.png", "CAMNON"),
@@ -36,6 +36,7 @@ const KNOWN: [(&str, &str); 12] = [
     ("Robort v2.png", "ROBOT"),
     ("Spooder.png", "SPOODER"),
     ("TEEF.png", "TEEF"),
+    ("Starlina.png", "STARLINA"),
 ];
 
 /// Rows to leave off the top of a mascot. The others start at the top left.

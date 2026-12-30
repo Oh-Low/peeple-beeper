@@ -306,6 +306,8 @@ fn a_ringtone_picked_by_name_still_loads() {
 
     // As version 18 had it: the name for the first mascot, and none for the other 11.
     let saved = &mut bench.field.units[1].machine.saved;
+    // One song, with a name of one letter.
+    *saved = with_12_beeple(saved, 1 + 37);
     saved.truncate(saved.len() - 12 * 36);
     saved[4] = 18;
     saved.extend([1, b'E']);
@@ -314,6 +316,44 @@ fn a_ringtone_picked_by_name_still_loads() {
     let ui = &bench.field.units[1].beeper.ui;
     assert_eq!(ui.rings[0].beats, ui.songs[0].beats);
     assert_eq!(ui.rings[1].beats, [0; 16]);
+}
+
+/// A save as version 19 had it, from before Starlina. `songs` is how many bytes the songs take.
+fn with_12_beeple(saved: &[u8], songs: usize) -> Vec<u8> {
+    const N: usize = beeper::mascots::COUNT;
+    let rings = saved.len() - N * 36;
+    let steps = rings - songs - 8 - 2 * 4 * N;
+    assert_eq!(saved[steps - 1] as usize, N);
+    let mut out = saved[..steps - 1].to_vec();
+    out[4] = 19;
+    saved[steps..][..2 * 4 * N].chunks(4 * N).for_each(|s| out.extend(&s[..4 * 12]));
+    out.extend(&saved[steps + 2 * 4 * N..][..8 + songs + 12 * 36]);
+    out
+}
+
+#[test]
+fn a_save_from_before_starlina_still_loads() {
+    let steps = |bench: &Bench| bench.field.units[0].beeper.ui.steps.saved.ever;
+    let mut bench = Bench::new(&[0]);
+    let ui = &mut bench.field.units[0].beeper.ui;
+    ui.mascot = 11;
+    ui.steps.saved.ever = core::array::from_fn(|i| 100 + i as u32);
+    bench.hands(0, TO_MUSIC);
+    bench.hands(0, "pbbbbb");
+    let ring = bench.field.units[0].beeper.ui.rings[11];
+    assert_ne!(ring.beats, [0; 16]);
+
+    // As it is now, everything is kept.
+    let mut bench = bench.restart();
+    assert_eq!(steps(&bench)[12], 112);
+
+    let saved = &mut bench.field.units[0].machine.saved;
+    *saved = with_12_beeple(saved, 1);
+    let bench = bench.restart();
+    let ui = &bench.field.units[0].beeper.ui;
+    assert_eq!((ui.mascot, ui.rings[11].beats), (11, ring.beats));
+    assert_eq!(steps(&bench)[..12], core::array::from_fn::<u32, 12, _>(|i| 100 + i as u32));
+    assert_eq!((steps(&bench)[12], ui.rings[12].beats), (0, [0; 16]));
 }
 
 fn up(bench: &mut Bench, i: usize) -> Edge {

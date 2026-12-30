@@ -4,6 +4,9 @@
 //! a notice. So the song maker opens only if `music` is set, for a pager that is alone and keeps its
 //! mascot, and the kept songs are taken off the end of the save.
 //!
+//! So did Starlina. The knob does not go past either end of the first 12 Beeple, since the next one
+//! would differ.
+//!
 //! The main menu and the Peeple menu have a new look, so their pictures are not compared.
 //! The time at the top right of other pages has a new frame, so that corner is left out, or the
 //! whole top while a page slides.
@@ -11,6 +14,7 @@
 use beeper::canvas::Canvas;
 use beeper::gps::Offset;
 use beeper::hal::{Date, Knob, WallClock};
+use beeper::mascots::COUNT;
 use beeper::ui::Screen;
 use sim::Field;
 use std::ffi::{c_char, c_int, CString};
@@ -38,16 +42,42 @@ mod c {
 /// The last version the C pagers can read.
 const C_VERSION: u8 = 17;
 /// Each has no name, so a length of 0, then three settings and the beats.
-const RINGS_BYTES: usize = beeper::mascots::COUNT * (1 + 3 + 2 * 16);
+const RINGS_BYTES: usize = COUNT * (1 + 3 + 2 * 16);
+/// How many Beeple the C version has.
+const C_COUNT: usize = 12;
 
 /// A save as the C version would write it.
-pub fn without_rings(saved: &[u8]) -> Vec<u8> {
+pub fn as_c(saved: &[u8]) -> Vec<u8> {
     let mut out = saved.to_vec();
     if out.get(4).is_some_and(|&version| version > C_VERSION) {
         out.truncate(out.len() - RINGS_BYTES);
         out[4] = C_VERSION;
+        // The number of Beeple, then two sets of steps.
+        let at = steps_at(&out);
+        assert_eq!(out[at] as usize, COUNT);
+        let steps = &out[at + 1..at + 1 + 2 * 4 * COUNT];
+        let kept: Vec<u8> = steps.chunks(4 * COUNT).flat_map(|s| &s[..4 * C_COUNT]).copied().collect();
+        assert!(steps.chunks(4 * COUNT).all(|s| s[4 * C_COUNT..].iter().all(|&b| b == 0)));
+        out.splice(at..at + 1 + 2 * 4 * COUNT, kept);
     }
     out
+}
+
+/// Where the steps start in a save.
+fn steps_at(saved: &[u8]) -> usize {
+    let text = |at: usize| at + 1 + saved[at] as usize;
+    let many = |at: usize| u16::from_le_bytes([saved[at], saved[at + 1]]);
+    let mut at = text(5 + 8);
+    let contacts = many(at);
+    at = (0..contacts).fold(at + 2, |at, _| text(at + 8) + 16 + 4 + 1);
+    let quick = saved[at];
+    at = (0..quick).fold(at + 1, |at, _| text(at));
+    let inbox = many(at);
+    at = (0..inbox).fold(at + 2, |at, _| text(text(at)) + 1 + 4 + 2 + 2);
+    let outbox = many(at);
+    at = (0..outbox).fold(at + 2, |at, _| text(text(at + 8)) + 1 + 2 + 2 + 8 + 2 + 1);
+    // The position, then six settings.
+    at + 11 + 6
 }
 
 /// The C code keeps its pagers in one place, so only one of these can exist at a time.
@@ -135,6 +165,12 @@ impl Pair {
 
     pub fn knob(&mut self, i: usize, event: Knob) {
         let on_beeple = self.screen(i) == Screen::Beeple;
+        let ui = &self.field.units[i].beeper.ui;
+        match event {
+            Knob::Clockwise if ui.is_picking_beeple() && ui.mascot + 1 == C_COUNT => return,
+            Knob::CounterClockwise if ui.is_picking_beeple() && ui.mascot == 0 => return,
+            _ => {}
+        }
         let moving = self.turned[i] || self.now < self.sliding[i];
         match event {
             // It could be on its way to Music.
@@ -266,7 +302,7 @@ impl Pair {
             }
             let mut len = 0;
             let saved = unsafe { std::slice::from_raw_parts(c::c_saved(i as c_int, &mut len), len) };
-            let ours = without_rings(&m.saved);
+            let ours = as_c(&m.saved);
             if ours != saved {
                 let at = ours.iter().zip(saved).position(|(a, b)| a != b);
                 self.fail(i, &format!(
