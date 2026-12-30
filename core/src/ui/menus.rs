@@ -84,7 +84,8 @@ impl Ui {
             match i.cmp(&self.sel) {
                 Ordering::Less => c.tall(4, y, label),
                 Ordering::Equal => {
-                    draw_raised(c, y - up, HALF - 2);
+                    // The slant starts just after the last letter.
+                    draw_raised(c, y - up, 4 + width(label) + 12);
                     c.tall(4, y - up + 2, label);
                 }
                 // The raised row takes more room.
