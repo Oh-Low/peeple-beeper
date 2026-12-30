@@ -57,7 +57,7 @@ The v3 layout needs a stencil for U1 (QFN-60, 0.4 mm pitch), U6 (LGA-12), and U7
 
 ## Passives
 
-Inside the $0.69 line. Refs and values match [RP2350 connections](rp2350-connections.md). 0805 hand-solder footprints everywhere except the parts that crowd U1, which are 0603.
+Inside the $0.69 line. Refs and values match [RP2350 connections](rp2350-connections.md). 0805 hand-solder footprints everywhere except the parts that crowd U1, and C39 and C40 behind the screen socket, which are 0603.
 
 | Qty | Ref | Value | Size | Order number | Role |
 |---:|---|---|---|---|---|
@@ -91,6 +91,7 @@ Inside the $0.69 line. Refs and values match [RP2350 connections](rp2350-connect
 | 1 | C34 | 4.7 µF | 0805 | C1779 | QMC5883P C1 reservoir |
 | 1 | R10 | 10 kΩ | 0805 | C17414 | Backlight gate pull-down |
 | 2 | C35, C36 | 100 nF | 0805 | C49678 | Screen supply |
+| 2 | C39, C40 | 100 nF | 0603 | C14663 | Voltages the screen makes: V0 to XV0, and VG |
 | 2 | C37, C38 | 100 nF | 0805 | C49678 | BACK and ENC_SW |
 | 1 | R11 | 10 kΩ | 0805 | C17414 | Motor gate pull-down |
 | 1 | R12 | 100 Ω | 0805 | C17408 | Piezo series |

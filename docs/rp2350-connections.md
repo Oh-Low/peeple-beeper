@@ -303,7 +303,7 @@ U6 is the SC7A20H accelerometer at I2C address 0x19: SDO (pin 1) is tied high, C
 
 ## Screen
 
-J3 is the Molex 200528-0140 socket for the ERC12864FSF-9 glass. SPI is shared with the radio. BLA is on `+3V3`. BLK is switched low by Q1; a high on GPIO22 turns the lamp on. R10 holds the gate low through reset.
+J3 is the Molex 200528-0140 socket for the ERC12864FSF-9 glass. SPI is shared with the radio. BLA is on `+3V3`. BLK is switched low by Q1; a high on GPIO22 turns the lamp on. R10 holds the gate low through reset. C39 and C40 steady the voltages that the screen makes for itself.
 
 | Ref | Part | Pin | Net | Other end |
 |---|---|---|---|---|
@@ -315,7 +315,10 @@ J3 is the Molex 200528-0140 socket for the ERC12864FSF-9 glass. SPI is shared wi
 | J3 | Molex 200528-0140 | 6 | SPI_SCK | U1 pin 18, GPIO14; U4 SCK |
 | J3 | Molex 200528-0140 | 7 | SPI_MOSI | U1 pin 19, GPIO15; U4 MOSI |
 | J3 | Molex 200528-0140 | 9 | GND | GND |
-| J3 | Molex 200528-0140 | 10, 11, 12, 13, 14 |  | Leave open |
+| J3 | Molex 200528-0140 | 10 | LCD_V0 | C39 |
+| J3 | Molex 200528-0140 | 11 | LCD_XV0 | C39 |
+| J3 | Molex 200528-0140 | 12, 13 |  | Leave open |
+| J3 | Molex 200528-0140 | 14 | LCD_VG | C40 |
 | Q1 | BSS138 | 1 G | LCD_BL | U1 pin 34, GPIO22; R10 |
 | Q1 | BSS138 | 2 S | GND | GND |
 | Q1 | BSS138 | 3 D | LCD_BLK | J3 pin 2 |
@@ -325,6 +328,10 @@ J3 is the Molex 200528-0140 socket for the ERC12864FSF-9 glass. SPI is shared wi
 | C35 | 100 nF | 2 | GND | GND |
 | C36 | 100 nF | 1 | +3V3 | +3V3 |
 | C36 | 100 nF | 2 | GND | GND |
+| C39 | 100 nF | 1 | LCD_V0 | J3 pin 10 |
+| C39 | 100 nF | 2 | LCD_XV0 | J3 pin 11 |
+| C40 | 100 nF | 1 | LCD_VG | J3 pin 14 |
+| C40 | 100 nF | 2 | GND | GND |
 
 ## Controls
 

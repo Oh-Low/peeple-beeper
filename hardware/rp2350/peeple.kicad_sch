@@ -9497,9 +9497,15 @@
 		(at 81.28 205.74)
 		(uuid "02fb3824-09ab-5b41-8f45-8cae19d3b762")
 	)
-	(no_connect
-		(at 157.48 289.56)
-		(uuid "0a4976b4-57fe-5fed-a4a5-bea88e64957b")
+	(label "LCD_XV0"
+		(at 157.48 289.56 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "48d09d49-803d-4e07-bfbd-f3b73479bb05")
 	)
 	(no_connect
 		(at 30.48 180.34)
@@ -9553,9 +9559,15 @@
 		(at 45.72 66.04)
 		(uuid "7dc306f6-b1fc-5d78-8403-10eb360c4036")
 	)
-	(no_connect
-		(at 157.48 287.02)
-		(uuid "7ef9847f-d05b-5bc2-a2e3-80e1bc7b7b6c")
+	(label "LCD_V0"
+		(at 157.48 287.02 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "77ed1bc3-46d6-44f0-8fd4-23cb7923bef0")
 	)
 	(no_connect
 		(at 45.72 63.5)
@@ -9577,9 +9589,15 @@
 		(at 411.48 139.7)
 		(uuid "9e6fd101-e9fa-54dd-a974-462aa8651787")
 	)
-	(no_connect
-		(at 157.48 297.18)
-		(uuid "a7a3846a-9e58-5fa8-838c-40c4afc54cef")
+	(label "LCD_VG"
+		(at 157.48 297.18 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "f90ebfd7-3552-4af5-9075-ee6f68a1a493")
 	)
 	(no_connect
 		(at 81.28 203.2)
@@ -16145,6 +16163,268 @@
 				)
 			)
 		)
+	)
+	(symbol
+		(lib_id "Device:C")
+		(at 187.96 302.26 90)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "12c4538d-c6d0-4168-a0c4-4198d8226f6d")
+		(property "Reference" "C39"
+			(at 187.96 299.72 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "100n"
+			(at 187.96 304.8 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "Capacitor_SMD:C_0603_1608Metric_Pad1.08x0.95mm_HandSolder"
+			(at 187.96 302.26 90)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 187.96 302.26 90)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" ""
+			(at 187.96 302.26 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CC0603KRX7R9BB104"
+			(at 187.96 302.26 90)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C14663"
+			(at 187.96 302.26 90)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "KiLib_Generator" "SMD_2terminal_chip_molded"
+			(at 187.96 302.26 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "32bfe14b-3608-4451-ab85-99ee24e52278")
+		)
+		(pin "2"
+			(uuid "9b5604b9-1a53-46c3-9992-3ce805c661a1")
+		)
+		(instances
+			(project "peeple"
+				(path "/824ad615-6f99-5ecd-a761-bc1335c6548d"
+					(reference "C39")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(label "LCD_V0"
+		(at 184.15 302.26 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "f71349a2-1982-4367-b0c2-b0100d61e6b8")
+	)
+	(label "LCD_XV0"
+		(at 191.77 302.26 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "d515b2f5-6380-4dfe-9e4a-cc24922b92c0")
+	)
+	(symbol
+		(lib_id "Device:C")
+		(at 187.96 309.88 90)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom yes)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "0bc42b2c-c265-4905-a026-649c50a1f43d")
+		(property "Reference" "C40"
+			(at 187.96 307.34 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Value" "100n"
+			(at 187.96 312.42 90)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Footprint" "Capacitor_SMD:C_0603_1608Metric_Pad1.08x0.95mm_HandSolder"
+			(at 187.96 309.88 90)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 187.96 309.88 90)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" ""
+			(at 187.96 309.88 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "MPN" "CC0603KRX7R9BB104"
+			(at 187.96 309.88 90)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "LCSC" "C14663"
+			(at 187.96 309.88 90)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "KiLib_Generator" "SMD_2terminal_chip_molded"
+			(at 187.96 309.88 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "8a74dba3-7943-4f4a-9e71-180ea2723ef7")
+		)
+		(pin "2"
+			(uuid "47193f40-3f68-4b5d-b729-bdcfed68aed8")
+		)
+		(instances
+			(project "peeple"
+				(path "/824ad615-6f99-5ecd-a761-bc1335c6548d"
+					(reference "C40")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(label "LCD_VG"
+		(at 184.15 309.88 180)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify right bottom)
+		)
+		(uuid "68f9be33-df2f-43ea-9883-db8ac8c2e28b")
+	)
+	(label "GND"
+		(at 191.77 309.88 0)
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+			(justify left bottom)
+		)
+		(uuid "f38c05c4-8c4e-4f23-a6c9-c7b4102c7d49")
 	)
 	(symbol
 		(lib_id "Device:C")

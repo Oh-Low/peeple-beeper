@@ -124,7 +124,7 @@ Need column is what ten boards consume. Buy column is the bag size. Leftovers st
 | 453 kΩ 0805 | C17702 | 10 | **100** | $0.0049 | $0.49 | [page](https://www.lcsc.com/product-detail/C17702.html) |
 | 33 Ω 0603 | C23140 | 10 | **100** | $0.0025 | $0.25 | [page](https://www.lcsc.com/product-detail/C23140.html) |
 | 4.7 µF 0603 | C69335 | 30 | **100** | $0.0425 | $4.25 | [page](https://www.lcsc.com/product-detail/C69335.html) |
-| 100 nF 0603 | C14663 | 110 | **200** | $0.0141 | $2.82 | [page](https://www.lcsc.com/product-detail/C14663.html) |
+| 100 nF 0603 | C14663 | 130 | **200** | $0.0141 | $2.82 | [page](https://www.lcsc.com/product-detail/C14663.html) |
 | 1 kΩ 0603 | C21190 | 20 | **100** | $0.0020 | $0.20 | [page](https://www.lcsc.com/product-detail/C21190.html) |
 | 15 pF 0603 | C1644 | 20 | **100** | $0.0114 | $1.14 | [page](https://www.lcsc.com/product-detail/C1644.html) |
 | 0 Ω 0805 | C17477 | 10 | **100** | $0.0044 | $0.44 | [page](https://www.lcsc.com/product-detail/C17477.html) |

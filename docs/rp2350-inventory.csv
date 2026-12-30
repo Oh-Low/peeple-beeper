@@ -43,7 +43,7 @@ R7,2 kΩ 0805,C17604,LCSC,10,100,0,0,Not ordered,0.0039,0.39,https://www.lcsc.co
 R5,453 kΩ 0805,C17702,LCSC,10,100,0,0,Not ordered,0.0049,0.49,https://www.lcsc.com/product-detail/C17702.html,Buck feedback top; 100-pc bag
 R1,33 Ω 0603,C23140,LCSC,10,100,0,0,Not ordered,0.0025,0.25,https://www.lcsc.com/product-detail/C23140.html,VREG_AVDD filter; 100-pc bag
 "C21, C22, C23",4.7 µF 0603,C69335,LCSC,30,100,0,0,Not ordered,0.0425,4.25,https://www.lcsc.com/product-detail/C69335.html,VREG_VIN / +1V1 / VREG_AVDD; 100-pc bag
-"C10, C11, C12, C13, C14, C15, C16, C17, C18, C19, C20",100 nF 0603,C14663,LCSC,110,200,0,0,Not ordered,0.0141,2.82,https://www.lcsc.com/product-detail/C14663.html,U1 supply decoupling; need 110; 200-pc bag
+"C10, C11, C12, C13, C14, C15, C16, C17, C18, C19, C20, C39, C40",100 nF 0603,C14663,LCSC,130,200,0,0,Not ordered,0.0141,2.82,https://www.lcsc.com/product-detail/C14663.html,U1 supply decoupling and screen voltages; need 130; 200-pc bag
 "R2, R13",1 kΩ 0603,C21190,LCSC,20,100,0,0,Not ordered,0.0020,0.20,https://www.lcsc.com/product-detail/C21190.html,BOOTSEL + crystal drive; 100-pc bag
 "C24, C25",15 pF 0603,C1644,LCSC,20,100,0,0,Not ordered,0.0114,1.14,https://www.lcsc.com/product-detail/C1644.html,Crystal load C0G; 100-pc bag
 L2,0 Ω 0805,C17477,LCSC,10,100,0,0,Not ordered,0.0044,0.44,https://www.lcsc.com/product-detail/C17477.html,Antenna link; 100-pc bag
