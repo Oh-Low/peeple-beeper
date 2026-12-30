@@ -54,7 +54,7 @@ Each pager is saved in the `Peeple/Beeper Rust` folder of your user's applicatio
 
 ```
 cargo run -p art -- --write badge.png      # adds BADGE to core/src/art.rs, or replaces it
-cargo run -p art -- --write --mascots      # all the Beeple, from art/mascots/
+cargo run -p art -- --write --mascots      # all the Beeple, 60 x 60, from art/mascots/
 ```
 
 `make preview` packs an editor extension that shows `core/src/art.rs` as pictures.

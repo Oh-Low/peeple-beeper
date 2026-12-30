@@ -215,3 +215,30 @@ pub fn draw_pair(c: &mut Canvas, link: &Link, now: u32) {
     };
     lines(c, Font::Tall, 2, after + 12, error, 2);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::canvas::Edge;
+
+    #[test]
+    fn every_beeple_fits_its_frame_with_a_white_border() {
+        let nobody = Picture { width: 0, height: 0, bits: &[] };
+        for mascot in &mascots::ALL {
+            let p = mascot.picture;
+            for up in [Edge::Top, Edge::Left] {
+                let (mut c, mut alone) = (Canvas::with_up(up), Canvas::with_up(up));
+                draw_framed(&mut c, p);
+                draw_framed(&mut alone, &nobody);
+                let dots = || (0..c.height()).flat_map(|y| (0..c.width()).map(move |x| (x, y)));
+                let ink: Vec<_> = dots().filter(|&(x, y)| c.get(x, y) && !alone.get(x, y)).collect();
+                let all = (0..p.height).flat_map(|y| (0..p.width).map(move |x| (x, y)));
+                assert_eq!(ink.len(), all.filter(|&(x, y)| p.ink(x, y)).count(), "{}", mascot.name);
+                let touches = |&(x, y): &(i32, i32)| {
+                    (-1..=1).any(|dy| (-1..=1).any(|dx| alone.get(x + dx, y + dy)))
+                };
+                assert!(!ink.iter().any(touches), "{} touches its frame", mascot.name);
+            }
+        }
+    }
+}

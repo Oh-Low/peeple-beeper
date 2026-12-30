@@ -10,6 +10,9 @@
 //! The main menu and the Peeple menu have a new look, so their pictures are not compared.
 //! The time at the top right of other pages has a new frame, so that corner is left out, or the
 //! whole top while a page slides.
+//!
+//! The Beeple are smaller now, so on other pages with one, the half with the picture is left out, or
+//! the whole page while it slides.
 
 use beeper::canvas::Canvas;
 use beeper::gps::Offset;
@@ -228,6 +231,16 @@ impl Pair {
         matches!(self.screen(i), Screen::Menu | Screen::Peeple)
     }
 
+    /// Whether the right half has a picture of a Beeple.
+    fn has_mascot(&self, i: usize) -> bool {
+        use Screen::*;
+        match self.screen(i) {
+            Beeple => !self.field.units[i].beeper.ui.is_in_game(),
+            Sending | Sent | NotFound | Alert => true,
+            _ => false,
+        }
+    }
+
     fn has_time(&self, i: usize) -> bool {
         use Screen::*;
         match self.screen(i) {
@@ -249,11 +262,15 @@ impl Pair {
             let before = self.is_restyled(i);
             let top_left = self.now.wrapping_sub(ms) < self.top_slides[i];
             let had_time = self.has_time(i);
+            let had_mascot = self.has_mascot(i);
             self.field.tick(i, self.now, self.clock);
             if before || self.is_restyled(i) || left && self.screen(i) != screen {
                 self.restyled[i] = self.now + 250;
             }
             let changed = self.screen(i) != screen || self.has_time(i) != had_time;
+            if changed && (had_mascot || self.has_mascot(i)) {
+                self.restyled[i] = self.now + 250;
+            }
             if changed && (had_time || self.has_time(i) || top_left) {
                 self.top_slides[i] = self.now + 250;
             }
@@ -288,8 +305,10 @@ impl Pair {
                 _ if self.has_time(i) => 102,
                 _ => 128,
             };
+            let picture = self.has_mascot(i);
             let same = |(at, (a, b)): (usize, (&u8, &u8))| {
                 let skip = match at / 128 {
+                    _ if picture && at % 128 >= 64 => 0xff,
                     0 if at % 128 >= from => 0xff,
                     1 if at % 128 >= from => 0x07,
                     _ => 0,

@@ -358,7 +358,7 @@ Moving between screens slides the picture for 200 ms. The slide is skipped when 
 | Beeple | Select, Stats, and Games |
 | Settings | See below |
 
-The main menu and the Peeple menu show the chosen mascot on the right half, or the bottom half when the pager is on its side. On the right half it sits 2 pixels in from the edge of the screen, and its frame is 66 pixels wide instead of 64. It shows through a double frame with cut corners, which covers the edges of the picture. The ink of each picture is centered in the frame, both ways. The clock and battery can be shown above the menu, each in a thin frame with cut corners and a shadow. The chosen row is a raised outline, as wide as its word, with its bottom right corner cut and a shadow, and the rows after it move down to make room. While charging, the battery also shows the time left in hours or minutes, until it reaches 100%. Other pages with the time at the top right give it the same frame.
+The main menu and the Peeple menu show the chosen mascot on the right half, or the bottom half when the pager is on its side. On the right half it sits 2 pixels in from the edge of the screen, and its frame is 66 pixels wide instead of 64. It is in a double frame with cut corners. The ink of each picture is centered in the frame, both ways. The clock and battery can be shown above the menu, each in a thin frame with cut corners and a shadow. The chosen row is a raised outline, as wide as its word, with its bottom right corner cut and a shadow, and the rows after it move down to make room. While charging, the battery also shows the time left in hours or minutes, until it reaches 100%. Other pages with the time at the top right give it the same frame.
 
 ### On its side
 
@@ -437,7 +437,7 @@ A timed backlight restarts with each knob turn, press, Back, or notice. It also 
 
 ### Beeple
 
-There are thirteen mascots: Voidfarer, Octohat, Camnon, Vibey Eye, Alleycat, Beep Bop, Dino, Midge, Oscar, Robort v2, Spooder, Teef, and Starlina. The C firmware has only the first twelve. The chosen one appears on the menus, and on the other person's screen with each message. All mascots show the same placeholder description for now.
+There are thirteen mascots: Voidfarer, Octohat, Camnon, Vibey Eye, Alleycat, Beep Bop, Dino, Midge, Oscar, Robort v2, Spooder, Teef, and Starlina. The C firmware has only the first twelve. Each picture is 60 by 60 pixels, down from 64 by 64 in the C firmware. Its ink takes up at most 52 by 53 of them, so that all of it fits in the frame on the menus with a white border. The chosen one appears on the menus, and on the other person's screen with each message. All mascots show the same placeholder description for now.
 
 ### Stats
 
@@ -598,7 +598,7 @@ Each board has a separate small program that checks the wiring without the pager
 - **An art converter** turns PNG pictures into the screen's format. An editor extension previews them.
 - **An image packer** makes the file that is dragged onto a board to install the firmware.
 - **Automated tests** cover GPS, messages, pairing, relaying, locating, storage, screens, and the board drivers, on simulated parts.
-- **A side-by-side test** gives this firmware and the earlier C firmware the same random input and compares every screen, sound, and saved byte. It leaves out ringtones, the look of the main menu and the Peeple menu, the frame around the time, and Starlina, which came later, and checks the song maker on its own.
+- **A side-by-side test** gives this firmware and the earlier C firmware the same random input and compares every screen, sound, and saved byte. It leaves out ringtones, the look of the main menu and the Peeple menu, the frame around the time, Starlina, and the smaller pictures of the Beeple, which came later, and checks the song maker on its own.
 - **3D cases** exist for several versions of the hardware.
 
 The tests run on simulated hardware. They do not cover the code that is particular to each chip.

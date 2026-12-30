@@ -19,7 +19,7 @@ use std::process::ExitCode;
 
 const ART: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../core/src/art.rs");
 const MASCOTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../art/mascots");
-const MASCOT_SIZE: usize = 64;
+const MASCOT_SIZE: usize = 60;
 
 /// Their files, and what the pager calls them. A new one also needs a row at the end of
 /// `core/src/mascots.rs`, for its name on the screen.
@@ -38,9 +38,6 @@ const KNOWN: [(&str, &str); 13] = [
     ("TEEF.png", "TEEF"),
     ("Starlina.png", "STARLINA"),
 ];
-
-/// Rows to leave off the top of a mascot. The others start at the top left.
-const SKIP_ROWS: [(&str, usize); 1] = [("Vibey Eye V2.png", 3)];
 
 /// In the screen's format: 8 stacked pixels to a byte, the top one in the lowest bit.
 struct Picture {
@@ -127,9 +124,8 @@ fn mascots() -> Result<Vec<Picture>, String> {
             continue;
         };
         let image = png::read(path)?;
-        let skip = SKIP_ROWS.iter().find(|(known, _)| *known == file).map_or(0, |&(_, n)| n);
         let invert = image.has_dark_edges();
-        let image = image.window(skip, MASCOT_SIZE);
+        let image = image.window(0, MASCOT_SIZE);
         found.push(Picture::new(name.to_string(), &image, invert));
     }
     for (file, name) in KNOWN {
