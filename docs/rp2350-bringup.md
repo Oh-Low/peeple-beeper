@@ -10,14 +10,24 @@ As of 2026-12-28, one board has been built by hand.
 - The C version's pager image was flashed on 2026-12-21. Whether it boots has not been recorded.
 - The Rust pager image was flashed on 2026-12-30 and runs. The checks below have not been gone through one by one.
 
-## Do not order this layout yet
+## Before ordering
 
-The known layout faults were fixed on 2026-12-28, and the design rule check reports no errors. No board has been built from this version. Before ordering:
+The known layout faults were fixed on 2026-12-28, and the design rule check reports no errors. No board has been built from this version, so order a few first.
 
-- **Radio.** Print the board 1:1 and lay a real HT-RA62 on it. The change is described below.
+- **Radio.** The footprint is confirmed, as described below. The module is turned sideways compared with the first board, so check that it fits the case.
 - **Battery connector.** The `BAT` track now passes 0.45 mm clear of J2's mounting tabs, which it used to touch. Look it over in KiCad.
+- **Screen socket.** J3 was turned around on 2026-12-30, so the ribbon goes in from the middle of the board and not over the top edge. The change is described below.
 
 `hardware/rp2350/fab/` matches this layout. Export it again after any further change.
+
+## The screen socket
+
+J3's opening faces the middle of the board, 9.7 mm below the top edge. The ribbon leaves the edge of the screen nearest the socket and goes straight in, without a fold, contacts toward the board. A fold would turn the contacts up, and this socket only touches the lower side.
+
+- The ribbon is 26.9 mm, of which about 4 mm goes into the socket. So the screen's near edge can be up to about 23 mm from the opening.
+- C35, C36, Q1, and R10 moved behind the socket, out of the ribbon's way. Pin 1 is now at the left.
+- With the ribbon centered, the screen covers from about 38 to 82 mm on the layout's X axis. J4's pins and the two buttons on the board are under it, so leave J4's header off or allow for its height.
+- The picture may come out upside down, since the ribbon now leaves the screen's top edge. Turning it over is a change in `board/src/lcd.rs`. The first board does not need it.
 
 ## Choosing the antenna
 
@@ -28,6 +38,8 @@ Three solder pads beside the radio pick the antenna. Bridge the middle pad (`ANT
 The board built in December has a wrong HT-RA62 footprint (U4): the pin order was flipped top to bottom, and the pads were 1.27 mm apart instead of 2.0 mm. That unit's radio runs on a wire patch.
 
 `hardware/rp2350/modules.pretty/HT-RA62.kicad_mod` now follows the [datasheet](esp32-datasheets/HT-RA62.pdf), page 5 for the pin order and page 9 for the pitch. On the layout, U4 is turned 90° counterclockwise so ANT sits beside L2 and the antenna pads. L2 moved to match, and the display lines pass under the module on the back. Pin 1 is at the lower left, beside the silkscreen dot.
+
+On 2026-12-30 every pad was checked against the datasheet: the spacing, the outline, the pin order, and the signals. The owner confirmed the 2.0 mm spacing from the real part. The drawing labels the row of pins `2*8`, which can be misread as 1.75 mm. Eight pins have seven gaps, and 14 mm over seven is 2.0 mm.
 
 Two things to know when reviewing it:
 

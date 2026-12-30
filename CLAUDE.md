@@ -32,5 +32,5 @@ Earlier Cursor chats are in the Obsidian vault at `~/Documents/Cursor Conversati
 ## Status (2026-12-29)
 
 - **No Rust image has been run on a board.** The chip code in `feather/`, `rp2350/`, and `chip/` was written from the C version. It builds, but nothing has tested it. Start with the wire test, then the first boot checklist in [docs/rp2350-bringup.md](docs/rp2350-bringup.md).
-- **Do not order the current RP2350 layout yet.** The radio footprint still needs a 1:1 print check against a real module. It is still wrong in `hardware/esp32/`.
+- **The current RP2350 layout can be ordered, a few boards first.** None has been built from it. The radio footprint was confirmed on 2026-12-30. It is still wrong in `hardware/esp32/`.
 - One RP2350 board has been built by hand, with the old footprint and the radio patched by wire.

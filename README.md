@@ -28,7 +28,7 @@ Put `flash-` in front of any of the last four to also copy it to a board.
 - **RP2350:** hold BOOTSEL (SW3) while plugging in USB, or hold it and tap RESET (SW4). A drive named `RP2350` appears.
 - **Feather:** double-tap the reset button. A drive named `FTHR840BOOT` appears.
 
-The RP2350 layout needs [a last check before ordering](docs/rp2350-bringup.md#do-not-order-this-layout-yet).
+The RP2350 layout can be ordered. [Read this first](docs/rp2350-bringup.md#before-ordering).
 
 ## Bench
 

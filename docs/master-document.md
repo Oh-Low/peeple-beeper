@@ -637,7 +637,7 @@ The bench uses the same storage format, protocol, and screens as the boards. It 
 
 The compass has not been calibrated on this board.
 
-One board has been built by hand, and every part was reported working in the wire test, with the radio patched by wire. **The current layout should not be ordered** until the radio footprint has been checked against a real module with a full-size print.
+One board has been built by hand, and every part was reported working in the wire test, with the radio patched by wire. The radio footprint in the current layout is corrected and confirmed. No board has been built from that layout, so the first order should be a small one.
 
 ### Feather nRF52840 breadboard
 
