@@ -11,12 +11,13 @@ use crate::radio::locate::TimedFix;
 use crate::ui::chrome::Time;
 use crate::ui::clock::{LightMode, Stamp};
 use crate::ui::mail::{Received, Sent, State, KEPT_MAX};
+use crate::ui::stats::{Counts, Tallies, BEST_FRIEND, STATS};
 use crate::ui::steps::{Day, Tally};
 use crate::ui::Ui;
 use crate::util::{Name, Text};
 
 const MAGIC: [u8; 4] = *b"PB01";
-const VERSION: u8 = 20;
+const VERSION: u8 = 21;
 /// How many Beeple there were before version 20, which keeps the number.
 const FIRST_BEEPLE: usize = 12;
 /// Stands for a time, a mascot, or a signal strength that is not known.
@@ -166,6 +167,10 @@ fn write_all(w: &mut Writer, link: &Link, ui: &Ui) {
         w.raw(&[song.bpm, song.key, song.slide]);
         song.beats.iter().for_each(|&beat| w.u16(beat));
     }
+
+    let Tallies { ever, today, friendship } = &ui.stats.saved;
+    ever.iter().chain(today).flatten().for_each(|&n| w.u32(n));
+    friendship.iter().for_each(|&n| w.u16(n));
 }
 
 // --- Reading ---
@@ -285,6 +290,14 @@ impl Reader<'_> {
     fn counts(&mut self, beeple: usize) -> Option<[u32; mascots::COUNT]> {
         let mut out = [0; mascots::COUNT];
         for n in &mut out[..beeple] {
+            *n = self.u32()?;
+        }
+        Some(out)
+    }
+
+    fn stats(&mut self, beeple: usize) -> Option<Counts> {
+        let mut out = [[0; STATS]; mascots::COUNT];
+        for n in out[..beeple].iter_mut().flatten() {
             *n = self.u32()?;
         }
         Some(out)
@@ -415,6 +428,17 @@ fn read_all(bytes: &[u8], mut keep: Option<(&mut Link, &mut Ui)>) -> Option<()> 
             let named = ui.songs.iter().find(|s| !name.is_empty() && s.name == name);
             ui.rings[i] = Song { name: Name::EMPTY, ..*named.unwrap_or(&ring) };
         }
+    }
+    let tallies = r.since(21, Tallies::ZERO, |r| {
+        let (ever, today) = (r.stats(beeple)?, r.stats(beeple)?);
+        let mut friendship = [0; mascots::COUNT];
+        for n in &mut friendship[..beeple] {
+            *n = r.u16()?.min(BEST_FRIEND);
+        }
+        Some(Tallies { ever, today, friendship })
+    })?;
+    if let Some((_, ui)) = &mut keep {
+        ui.stats.load(&tallies);
     }
     r.left.is_empty().then_some(())
 }

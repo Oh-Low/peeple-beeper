@@ -2,6 +2,7 @@
 
 use super::chrome::{self, mark, Rows, Time};
 use super::editor::Pressed;
+use super::stats::{Stat, BEST_FRIEND, FOR_GAME};
 use super::{menus, Go, Screen, Ui};
 use crate::canvas::{width, wrap, Canvas, Font, Pane, WIDTH};
 use crate::games::music::Pick;
@@ -89,6 +90,10 @@ impl Ui {
         }
     }
 
+    pub fn is_on_stats(&self) -> bool {
+        self.screen == Screen::Beeple && !self.is_in_game() && self.beeple.tab() == Tab::Stats
+    }
+
     /// Whether the knob changes the chosen Beeple.
     pub fn is_picking_beeple(&self) -> bool {
         let page = &self.beeple;
@@ -147,7 +152,10 @@ impl Ui {
             match self.beeple.game {
                 FISHING => self.fishing.start(hal),
                 FARMING => self.farming.start(now),
-                _ => self.music.play(&self.rings[self.mascot], now),
+                _ => {
+                    self.music.play(&self.rings[self.mascot], now);
+                    self.stats.befriend(now, self.mascot, FOR_GAME);
+                }
             }
         }
         Go::Stay
@@ -190,8 +198,24 @@ impl Ui {
             self.farming.dismiss();
             return;
         }
+        let (fighting, flying) = (self.fishing.fighting(), self.farming.flying());
+        let carrots = self.farming.carrots();
         self.fishing.tick(hal);
         self.farming.tick(hal);
+        // A fight ends only with a catch, and a flight only with a crash.
+        let caught = fighting && !self.fishing.fighting();
+        let crashed = flying && !self.farming.flying();
+        let hooked = self.farming.carrots() - carrots;
+        let now = hal.now();
+        if caught {
+            self.stats.add(now, self.mascot, Stat::Fish, 1);
+        }
+        if hooked > 0 {
+            self.stats.add(now, self.mascot, Stat::Carrots, hooked as u32);
+        }
+        if caught || crashed {
+            self.stats.befriend(now, self.mascot, FOR_GAME);
+        }
         // Tipping is not a touch, and a flight can go a while without one.
         if self.fishing.fighting() || self.farming.flying() {
             self.light.hold(hal.now());
@@ -348,26 +372,35 @@ impl Ui {
         }
     }
 
-    /// Only the steps are real. The rest are stand-ins until those things are counted.
+    /// Of the chosen mascot. Friendship is how it is now, so it is the same in both views.
     fn draw_stats(&self, c: &mut Canvas, today: bool) {
-        let live = &self.steps.live;
-        let steps = if today { live.today } else { live.ever }[self.mascot];
-        let stand_in = |zero, some| if today { zero } else { some };
+        let m = self.mascot;
+        let (steps, stats) = (&self.steps.live, &self.stats.live);
+        let steps = if today { steps.today } else { steps.ever }[m];
+        let counts = if today { &stats.today } else { &stats.ever }[m];
+        let count = |stat: Stat| counts[stat as usize];
 
         c.rows(3, 30, &sketches::BATTERY);
-        c.small(14, 29, steps_text(steps));
-        c.rows(34, 29, &sketches::SPARK);
-        c.small(46, 29, stand_in("0", "87"));
+        c.small(14, 29, count_text(steps));
         c.rows(2, 38, &sketches::HEART);
-        c.rows(14, 38, if today { &sketches::BAR_EMPTY } else { &sketches::BAR_FULL });
-        c.rows(34, 37, &sketches::BOLT);
-        c.small(46, 38, stand_in("0 s", "45 s"));
+        c.rows(14, 38, &sketches::BAR_EMPTY);
+        let level = (stats.friendship[m] as u32 * 15).div_ceil(BEST_FRIEND as u32) as i32;
+        c.invert(15, 39, level, 5);
         c.rows(2, 47, &sketches::MAIL);
-        c.small(14, 47, stand_in("0", "781"));
-        c.rows(34, 47, &sketches::FIGURE);
-        c.small(46, 48, stand_in("0 kg", "14 kg"));
+        c.small(14, 47, count_text(count(Stat::Beeps)));
         c.rows(2, 56, &sketches::CLOCK);
-        c.small(14, 56, stand_in("0 hr", "42 hr"));
+        let outside = count(Stat::OutsideMinutes);
+        c.small(14, 56, if outside == 0 { text!("0 hr") } else { span_text(outside * 60) });
+
+        c.rows(34, 29, &sketches::SPARK);
+        c.small(46, 29, count_text(count(Stat::Tracked)));
+        c.rows(34, 37, &sketches::BOLT);
+        let average = count(Stat::ClearSeconds).checked_div(count(Stat::Cleared));
+        c.small(46, 38, average.map_or(text!("--"), span_text));
+        c.rows(34, 47, &sketches::FIGURE);
+        c.small(46, 48, count_text(count(Stat::Fish)));
+        c.rows(37, 56, &sketches::CARROT);
+        c.small(46, 56, count_text(count(Stat::Carrots)));
         (29..62).step_by(2).for_each(|y| c.set(34, y));
     }
 }
@@ -392,7 +425,7 @@ fn draw_flavor(c: &mut Canvas) {
 }
 
 /// At most five characters.
-fn steps_text(n: u32) -> Text<40> {
+fn count_text(n: u32) -> Text<40> {
     let short = |unit: u32, letter| text!("{}.{}{letter}", n / unit, n % unit / (unit / 10));
     match n {
         0..=9_999 => text!("{n}"),
@@ -401,5 +434,16 @@ fn steps_text(n: u32) -> Text<40> {
         1_000_000..=9_999_999 => short(1_000_000, 'm'),
         10_000_000..=999_999_999 => text!("{}m", n / 1_000_000),
         _ => short(1_000_000_000, 'b'),
+    }
+}
+
+/// In the largest unit that fits, rounded down.
+fn span_text(seconds: u32) -> Text<40> {
+    let hours = seconds / 3600;
+    match seconds {
+        0..60 => text!("{seconds} s"),
+        60..3600 => text!("{} m", seconds / 60),
+        _ if hours < 100 => text!("{hours} hr"),
+        _ => text!("{} d", hours / 24),
     }
 }

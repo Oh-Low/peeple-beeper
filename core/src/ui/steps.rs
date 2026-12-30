@@ -12,6 +12,40 @@ const SAMPLE_MS: u32 = 40;
 const QUIET_MS: u32 = 30_000;
 const SAVE_GAP_MS: u32 = 15 * 60 * 1000;
 
+/// Says when new counts should be saved.
+pub struct Pace {
+    saved_at: Option<u32>,
+    last: u32,
+    /// Since when there has been something to save.
+    since: Option<u32>,
+}
+
+impl Pace {
+    pub const fn new() -> Self {
+        Pace { saved_at: None, last: 0, since: None }
+    }
+
+    /// Something was counted.
+    pub fn touch(&mut self, now: u32) {
+        self.last = now;
+        self.since.get_or_insert(now);
+    }
+
+    /// True once each time there should be a save.
+    pub fn due(&mut self, now: u32) -> bool {
+        let Some(since) = self.since else { return false };
+        let quiet = elapsed(now, self.last) >= QUIET_MS;
+        let long = elapsed(now, since) >= SAVE_GAP_MS;
+        let rested = self.saved_at.is_none_or(|at| elapsed(now, at) >= SAVE_GAP_MS);
+        let due = rested && (quiet || long);
+        if due {
+            self.saved_at = Some(now);
+            self.since = None;
+        }
+        due
+    }
+}
+
 /// Which day the count for today belongs to. Year 0 means the date has never been known, and then
 /// a day ends when the time of day goes backwards.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -43,10 +77,9 @@ pub struct Steps {
     pub live: Tally,
     /// What is written to memory. It trails the live count.
     pub saved: Tally,
-    saved_at: Option<u32>,
-    last: u32,
-    /// Since when there have been steps to save.
-    unsaved: Option<u32>,
+    pace: Pace,
+    /// A new day began during this step.
+    pub new_day: bool,
     sampled: Option<u32>,
     counter: StepCounter,
 }
@@ -56,9 +89,8 @@ impl Steps {
         Steps {
             live: Tally::ZERO,
             saved: Tally::ZERO,
-            saved_at: None,
-            last: 0,
-            unsaved: None,
+            pace: Pace::new(),
+            new_day: false,
             sampled: None,
             counter: StepCounter::new(),
         }
@@ -67,14 +99,13 @@ impl Steps {
     pub fn load(&mut self, tally: Tally) {
         self.live = tally;
         self.saved = tally;
-        self.unsaved = None;
     }
 
     /// Returns the reading, when it takes one.
     pub fn tick(&mut self, hal: &mut dyn Hal, zone: i8, mascot: usize) -> Option<Accel> {
         let mut accel = None;
         let now = hal.now();
-        self.turn_day(hal, zone);
+        self.new_day = self.turn_day(hal, zone);
         if self.sampled.is_none_or(|at| elapsed(now, at) >= SAMPLE_MS) {
             self.sampled = Some(now);
             accel = hal.accel();
@@ -82,32 +113,19 @@ impl Steps {
                 for count in [&mut self.live.ever[mascot], &mut self.live.today[mascot]] {
                     *count = count.saturating_add(1);
                 }
-                self.last = now;
-                self.unsaved.get_or_insert(now);
+                self.pace.touch(now);
             }
         }
-        self.save(now);
+        if self.pace.due(now) {
+            self.saved = self.live;
+        }
         accel
     }
 
-    fn save(&mut self, now: u32) {
-        let Some(since) = self.unsaved else { return };
-        if self.live.ever != self.saved.ever || self.live.today != self.saved.today {
-            let quiet = elapsed(now, self.last) >= QUIET_MS;
-            let long = elapsed(now, since) >= SAVE_GAP_MS;
-            let rested = self.saved_at.is_none_or(|at| elapsed(now, at) >= SAVE_GAP_MS);
-            if !rested || !(quiet || long) {
-                return;
-            }
-            self.saved = self.live;
-            self.saved_at = Some(now);
-        }
-        self.unsaved = None;
-    }
-
-    fn turn_day(&mut self, hal: &mut dyn Hal, zone: i8) {
+    /// Returns whether a new day began.
+    fn turn_day(&mut self, hal: &mut dyn Hal, zone: i8) -> bool {
         let clock = local(hal, zone);
-        let Some((hour, minute)) = clock.time else { return };
+        let Some((hour, minute)) = clock.time else { return false };
         let minute = hour as u16 * 60 + minute as u16;
         let before = self.live.day;
         let mut day = Day { known: true, minute, zone, ..before };
@@ -129,6 +147,7 @@ impl Steps {
         if over || clock.date.is_some() && date(&day) != date(&self.saved.day) {
             self.saved.day = day;
         }
+        over
     }
 }
 
@@ -138,13 +157,15 @@ mod tests {
 
     #[test]
     fn a_count_is_saved_once_the_walk_pauses() {
-        let mut steps = Steps::new();
-        steps.live.ever[0] = 3;
-        steps.unsaved = Some(1000);
-        steps.last = 5000;
-        steps.save(20_000);
-        assert_eq!(steps.saved.ever[0], 0);
-        steps.save(35_000);
-        assert_eq!(steps.saved.ever[0], 3);
+        let mut pace = Pace::new();
+        pace.touch(1000);
+        pace.touch(5000);
+        assert!(!pace.due(20_000));
+        assert!(pace.due(35_000));
+        assert!(!pace.due(36_000));
+        // The next one waits, however still it is.
+        pace.touch(40_000);
+        assert!(!pace.due(100_000));
+        assert!(pace.due(35_000 + SAVE_GAP_MS));
     }
 }

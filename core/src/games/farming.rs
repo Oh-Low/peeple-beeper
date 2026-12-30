@@ -261,6 +261,11 @@ impl Farming {
         self.phase == Phase::Fly
     }
 
+    /// Hooked in this flight.
+    pub fn carrots(&self) -> u16 {
+        self.score
+    }
+
     pub fn start(&mut self, now: u32) {
         *self = Farming { phase: Phase::Fly, at: now, ..Farming::new() };
     }

@@ -11,6 +11,7 @@ mod find;
 pub mod mail;
 mod menus;
 mod settings;
+pub mod stats;
 pub mod steps;
 
 use crate::beeper::Link;
@@ -28,6 +29,7 @@ use editor::Editor;
 use find::FindPage;
 use mail::{Received, Sent, KEPT_MAX};
 use settings::SettingsPage;
+use stats::{Stat, Stats};
 use steps::Steps;
 
 const SLIDE_MS: u32 = 200;
@@ -130,6 +132,7 @@ pub struct Ui {
     song_open: bool,
     ring: Ring,
     pub steps: Steps,
+    pub stats: Stats,
 
     /// Show the time and battery above the menus.
     pub show_status: bool,
@@ -170,6 +173,7 @@ impl Ui {
             song_open: false,
             ring: Ring::new(),
             steps: Steps::new(),
+            stats: Stats::new(),
             show_status: true,
             zone: 0,
             dark: false,
@@ -254,6 +258,11 @@ impl Ui {
     pub fn tick(&mut self, link: &mut Link, hal: &mut dyn Hal) {
         self.tick_locate(link, hal);
         let accel = self.steps.tick(hal, self.zone, self.mascot);
+        let outside = link.locate.take_outside_minutes();
+        if outside > 0 {
+            self.stats.add(hal.now(), self.mascot, Stat::OutsideMinutes, outside);
+        }
+        self.stats.tick(hal.now(), self.steps.new_day);
         // Tipping the pager to steer is not turning it.
         if let Some(accel) = accel.filter(|_| !self.is_tilt_steered()) {
             self.upright.read(&accel, hal.now());

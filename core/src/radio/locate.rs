@@ -14,6 +14,8 @@ const KINDS: (Kind, Kind) = (Kind::LocationRequest, Kind::Location);
 /// GPS listens this often, for up to this long.
 const SAMPLE_EVERY_MS: u32 = 30 * 60 * 1000;
 const LISTEN_MS: u32 = 60 * 1000;
+/// How long a position of this pager counts as where it is now.
+const FRESH_MS: u32 = 2 * 60 * 1000;
 /// From being asked to telling the owner. It leaves time to find a position.
 pub const ALERT_MS: u32 = 5_000;
 /// From being asked to answering, when tracking is open.
@@ -82,6 +84,11 @@ pub struct Locate {
 
     /// The last position of this pager. Saved.
     pub ours: Option<TimedFix>,
+    ours_at: Option<u32>,
+    /// When GPS last had a chance to find itself, whether or not it did.
+    looked_at: Option<u32>,
+    /// Time outside that has not been counted yet.
+    outside_ms: u32,
     /// Since when GPS has been on for a scheduled look.
     listening: Option<u32>,
     listen_at: u32,
@@ -115,6 +122,9 @@ impl Locate {
             attempt: Attempt::idle(Plan::Locate),
             theirs: None,
             ours: None,
+            ours_at: None,
+            looked_at: None,
+            outside_ms: 0,
             listening: None,
             listen_at: 0,
             hunting: false,
@@ -244,6 +254,17 @@ impl Locate {
             Some(ours) => Distance::Found(gps::offset(ours, theirs.fix)),
             None => Distance::Unknown("no own fix"),
         })
+    }
+
+    /// How many feet away they are, if this pager's own position is new.
+    pub fn feet_now(&self, hal: &mut dyn Hal) -> Option<i32> {
+        let fresh = self.ours_at.is_some_and(|at| elapsed(hal.now(), at) < FRESH_MS);
+        match self.distance(hal) {
+            Some(Distance::Found(to)) if fresh && self.status == Status::Found => {
+                Some(to.distance())
+            }
+            _ => None,
+        }
     }
 
     // --- Being asked ---
@@ -457,7 +478,25 @@ impl Locate {
         let Some(fix) = hal.gps_fix() else { return false };
         let (hour, minute) = hal.clock().time.unwrap_or((255, 255));
         self.ours = Some(TimedFix { fix, hour, minute });
+        self.ours_at = Some(hal.now());
         true
+    }
+
+    /// A position means the pager was outside since the last look. No look is credited with more
+    /// than the time between two scheduled ones.
+    fn note_look(&mut self, hal: &mut dyn Hal) {
+        let now = hal.now();
+        let since = self.looked_at.replace(now).map_or(0, |at| elapsed(now, at));
+        if hal.gps_fix().is_some() {
+            self.outside_ms += since.min(SAMPLE_EVERY_MS);
+        }
+    }
+
+    /// Whole minutes outside since this was last asked.
+    pub fn take_outside_minutes(&mut self) -> u32 {
+        let minutes = self.outside_ms / 60_000;
+        self.outside_ms %= 60_000;
+        minutes
     }
 
     fn hunt(&mut self, hal: &mut dyn Hal) {
@@ -475,6 +514,7 @@ impl Locate {
     /// Turns GPS off until the next look. Before the first position ever it stays on, because
     /// turning it off would start the search over.
     fn rest(&mut self, hal: &mut dyn Hal) {
+        self.note_look(hal);
         self.listening = None;
         self.listen_at = hal.now();
         if self.ours.is_some() {
@@ -506,6 +546,7 @@ impl Locate {
         }
         self.listen(hal);
         if self.note_fix(hal) {
+            self.note_look(hal);
             self.listening = None;
             hal.gps_power(false);
         }

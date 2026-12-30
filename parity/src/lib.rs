@@ -8,6 +8,8 @@
 //! would differ.
 //!
 //! The main menu and the Peeple menu have a new look, so their pictures are not compared.
+//! The Stats tab has real numbers now, so it is not compared either.
+//!
 //! The time at the top right of other pages has a new frame, so that corner is left out, or the
 //! whole top while a page slides.
 //!
@@ -46,6 +48,8 @@ mod c {
 const C_VERSION: u8 = 17;
 /// Each has no name, so a length of 0, then three settings and the beats.
 const RINGS_BYTES: usize = COUNT * (1 + 3 + 2 * 16);
+/// After those, seven counts for all time and today, and friendship.
+const STATS_BYTES: usize = COUNT * (2 * 7 * 4 + 2);
 /// How many Beeple the C version has.
 const C_COUNT: usize = 12;
 
@@ -53,7 +57,7 @@ const C_COUNT: usize = 12;
 pub fn as_c(saved: &[u8]) -> Vec<u8> {
     let mut out = saved.to_vec();
     if out.get(4).is_some_and(|&version| version > C_VERSION) {
-        out.truncate(out.len() - RINGS_BYTES);
+        out.truncate(out.len() - RINGS_BYTES - STATS_BYTES);
         out[4] = C_VERSION;
         // The number of Beeple, then two sets of steps.
         let at = steps_at(&out);
@@ -229,6 +233,7 @@ impl Pair {
 
     fn is_restyled(&self, i: usize) -> bool {
         matches!(self.screen(i), Screen::Menu | Screen::Peeple)
+            || self.field.units[i].beeper.ui.is_on_stats()
     }
 
     /// Whether the right half has a picture of a Beeple.

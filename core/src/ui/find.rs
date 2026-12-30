@@ -1,6 +1,7 @@
 //! Finding other people, and being found.
 
 use super::chrome::{self, lines, time_text, Rows, Time};
+use super::stats::{Stat, FOR_TRACK};
 use super::{menus, Go, Screen, Ui};
 use crate::art;
 use crate::beeper::Link;
@@ -25,7 +26,14 @@ pub struct FindPage {
     wait_for_gps: bool,
     /// The person locating this pager.
     tracker: Name,
+    /// Who was reached last. They do not count again until they have been farther away.
+    reached: Option<NodeId>,
 }
+
+/// Coming this close completes a track. Past the second, the same person can be reached again. The
+/// room between them is for GPS to wander.
+const REACHED_FT: i32 = 30;
+const LEFT_FT: i32 = 60;
 
 impl FindPage {
     pub const fn new() -> Self {
@@ -36,6 +44,7 @@ impl FindPage {
             moved: false,
             wait_for_gps: false,
             tracker: Name::EMPTY,
+            reached: None,
         }
     }
 }
@@ -112,6 +121,7 @@ impl Ui {
         if self.screen != Screen::Located || self.find.radio_busy {
             return;
         }
+        self.count_track(&link.locate, hal);
         // After the pager has moved and is held still, take a new position and ask again.
         let Some(heading) = hal.heading() else { return };
         let Link { locate, contacts, .. } = link;
@@ -136,6 +146,18 @@ impl Ui {
         }
         if locate.refresh(contacts) {
             self.find.moved = false;
+        }
+    }
+
+    fn count_track(&mut self, locate: &Locate, hal: &mut dyn Hal) {
+        let Some(feet) = locate.feet_now(hal) else { return };
+        let who = Some(locate.target());
+        if feet <= REACHED_FT && self.find.reached != who {
+            self.find.reached = who;
+            self.stats.add(hal.now(), self.mascot, Stat::Tracked, 1);
+            self.stats.befriend(hal.now(), self.mascot, FOR_TRACK);
+        } else if feet > LEFT_FT && self.find.reached == who {
+            self.find.reached = None;
         }
     }
 

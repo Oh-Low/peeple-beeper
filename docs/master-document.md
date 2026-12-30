@@ -441,7 +441,22 @@ There are thirteen mascots: Voidfarer, Octohat, Camnon, Vibey Eye, Alleycat, Bee
 
 ### Stats
 
-Stats has two views, Today and All time. **Only steps are real.** The other values on the page are fixed placeholders.
+Stats has two views, Today and All time. Everything is counted for the mascot chosen at the time, and Today restarts when steps do.
+
+| Place | Stat | What counts |
+|---|---|---|
+| Left 1 | Steps | See below |
+| Left 2 | Friendship | A bar from empty to full, the same in both views |
+| Left 3 | Beeps sent | Each new message, delivered or not. Sending a failed one again does not count |
+| Left 4 | Time outside | Each time GPS finds a position, the time since it last looked, up to 30 minutes |
+| Right 1 | People tracked | Coming within 30 feet of the person being located, with a position of this pager's own from the last 2 minutes. The same person counts again only after being more than 60 feet away |
+| Right 2 | Response time | The average time from a message arriving to its notice being cleared. "--" if there were none |
+| Right 3 | Fish | Each catch in Fishing |
+| Right 4 | Carrots | Each one hooked in Farming |
+
+Friendship goes from 0 to 100. A message sent adds 5, and so does landing a fish, finishing a flight in Farming, or opening Music. Completing a track adds 20. Every mascot loses 1 an hour while the pager is on.
+
+Times are shown in seconds, minutes, hours, or days, whichever is the largest that fits. New counts are saved the way new steps are. Friendship that has only faded is saved with the next count or at the end of the day.
 
 ### Steps
 
@@ -509,7 +524,7 @@ Each mascot rings with the last song that was open in the song maker while it wa
 
 ## 13. What is saved
 
-Everything is stored as one block of at most 100 KB. The current format is version 20. The C firmware reads only up to version 17. A new firmware must read all versions from 1 to 20, filling in defaults for whatever an older version lacks.
+Everything is stored as one block of at most 100 KB. The current format is version 21. The C firmware reads only up to version 17. A new firmware must read all versions from 1 to 21, filling in defaults for whatever an older version lacks.
 
 A block is used only if every part of it is valid and nothing is left over. Otherwise the pager starts fresh. It is written only when its contents change.
 
@@ -535,6 +550,9 @@ Numbers have their lowest byte first. Text is stored as a length byte and then i
 | 16 | Date of today's steps: year 2, month, day | 14 |
 | 17 | Number of songs. Each: name, tempo, key, slide, then 2 for each of the 16 beats | 15 |
 | 18 | For each mascot, the last song open with it, in the same form with no name. Version 18 had only the name of a saved song | 18 |
+| 19 | For each mascot, all-time counts, 4 each: beeps sent, minutes outside, people tracked, messages cleared, seconds taken to clear them, fish, carrots | 21 |
+| 20 | Today's counts in the same form | 21 |
+| 21 | For each mascot, friendship 2, in sixtieths of a point | 21 |
 
 Outbox status is 0 for sending, 1 for sent, and 2 for failed. A message that was still being sent at power off loads as failed.
 
@@ -608,7 +626,6 @@ The tests run on simulated hardware. They do not cover the code that is particul
 **Unfinished**
 
 - Mascot descriptions, fish pictures, and several Farming pictures are placeholders.
-- Every stat except steps is a placeholder.
 - A contact cannot be deleted from the screen.
 
 **Not confirmed on real hardware**

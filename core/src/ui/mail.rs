@@ -3,6 +3,7 @@
 use super::chrome::{self, lines, time_text, Rows, Time, LIST_PITCH, RIGHT};
 use super::clock::Stamp;
 use super::editor::Pressed;
+use super::stats::{Stat, FOR_BEEP};
 use super::{menus, Go, Screen, Ui};
 use crate::art;
 use crate::beeper::Link;
@@ -133,6 +134,8 @@ impl Ui {
             id: Some(id),
             ..Sent::BLANK
         });
+        self.stats.add(hal.now(), self.mascot, Stat::Beeps, 1);
+        self.stats.befriend(hal.now(), self.mascot, FOR_BEEP);
     }
 
     /// Sends a failed message again. It moves to the top.
@@ -271,6 +274,11 @@ impl Ui {
         if self.waiting > 0 {
             self.waiting -= 1;
             self.cleared += 1;
+            if let Some(message) = self.inbox.get(self.waiting) {
+                let seconds = (elapsed(now, message.at) + 500) / 1000;
+                self.stats.add(now, self.mascot, Stat::Cleared, 1);
+                self.stats.add(now, self.mascot, Stat::ClearSeconds, seconds);
+            }
         }
         self.leave_notice(now);
     }

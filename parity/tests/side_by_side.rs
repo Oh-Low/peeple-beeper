@@ -2,6 +2,7 @@
 
 use beeper::gps::Offset;
 use beeper::hal::{Date, Knob, WallClock};
+use beeper::ui::stats::Stat;
 use beeper::ui::Screen;
 use parity::{as_c, Pair};
 use std::collections::HashMap;
@@ -212,6 +213,8 @@ fn both_versions_land_the_same_fish() {
     println!("weights: {weights:?}");
     assert_eq!(weights.len(), 25);
     assert!(weights.iter().all(|w| (50..=200).contains(w)));
+    let ui = &pair.field.units[0].beeper.ui;
+    assert_eq!(ui.stats.live.ever[ui.mascot][Stat::Fish as usize], 25);
 }
 
 /// Saves from every version, whole and damaged, are read the same way.

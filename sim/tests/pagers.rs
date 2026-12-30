@@ -4,6 +4,7 @@ use beeper::canvas::Edge;
 use beeper::gps::Offset;
 use beeper::hal::{Hal, Knob, Note, WallClock};
 use beeper::ui::mail::State;
+use beeper::ui::stats::Stat;
 use beeper::ui::Screen;
 use sim::Field;
 
@@ -318,9 +319,11 @@ fn a_ringtone_picked_by_name_still_loads() {
     assert_eq!(ui.rings[1].beats, [0; 16]);
 }
 
-/// A save as version 19 had it, from before Starlina. `songs` is how many bytes the songs take.
+/// A save as version 19 had it, from before Starlina and most stats. `songs` is how many bytes the
+/// songs take.
 fn with_12_beeple(saved: &[u8], songs: usize) -> Vec<u8> {
     const N: usize = beeper::mascots::COUNT;
+    let saved = &saved[..saved.len() - N * STATS_BYTES];
     let rings = saved.len() - N * 36;
     let steps = rings - songs - 8 - 2 * 4 * N;
     assert_eq!(saved[steps - 1] as usize, N);
@@ -354,6 +357,105 @@ fn a_save_from_before_starlina_still_loads() {
     assert_eq!((ui.mascot, ui.rings[11].beats), (11, ring.beats));
     assert_eq!(steps(&bench)[..12], core::array::from_fn::<u32, 12, _>(|i| 100 + i as u32));
     assert_eq!((steps(&bench)[12], ui.rings[12].beats), (0, [0; 16]));
+}
+
+/// For each mascot: seven counts for all time and today, and friendship.
+const STATS_BYTES: usize = 2 * 7 * 4 + 2;
+
+/// For all time, which has to be the same as today's.
+fn stat(bench: &Bench, i: usize, stat: Stat) -> u32 {
+    let ui = &bench.field.units[i].beeper.ui;
+    let (ever, today) = (&ui.stats.live.ever[ui.mascot], &ui.stats.live.today[ui.mascot]);
+    assert_eq!(ever, today);
+    ever[stat as usize]
+}
+
+/// In points, rounded up.
+fn friendship(bench: &Bench, i: usize) -> u16 {
+    let ui = &bench.field.units[i].beeper.ui;
+    ui.stats.live.friendship[ui.mascot].div_ceil(60)
+}
+
+#[test]
+fn beeps_and_the_time_to_clear_them_are_counted_and_kept() {
+    let mut bench = Bench::new(&[0, 75]);
+    bench.field.units[0].beeper.ui.mascot = 4;
+    bench.hands(0, "ppp");
+    bench.run(20_000);
+    bench.hands(1, "pp");
+    assert_eq!((stat(&bench, 0, Stat::Beeps), friendship(&bench, 0)), (1, 5));
+    assert_eq!((stat(&bench, 1, Stat::Beeps), stat(&bench, 1, Stat::Cleared)), (0, 1));
+    assert!((20..23).contains(&stat(&bench, 1, Stat::ClearSeconds)));
+
+    bench.run(40_000);
+    let bench = bench.restart();
+    assert_eq!((stat(&bench, 0, Stat::Beeps), friendship(&bench, 0)), (1, 5));
+    assert_eq!(bench.field.units[0].beeper.ui.stats.live.ever[0], [0; 7]);
+    assert_eq!(stat(&bench, 1, Stat::Cleared), 1);
+}
+
+#[test]
+fn time_outside_is_counted_from_looks_that_find_the_sky() {
+    let mut bench = Bench::new(&[0]);
+    // Nothing here is quick, so the steps can be long.
+    let minutes = |bench: &mut Bench, n: u32| {
+        for _ in 0..n * 120 {
+            bench.now += 500;
+            bench.field.tick(0, bench.now, bench.clock);
+        }
+    };
+    bench.field.units[0].sky = true;
+    minutes(&mut bench, 125);
+    let outside = stat(&bench, 0, Stat::OutsideMinutes);
+    assert!((119..=121).contains(&outside), "{outside}");
+    bench.field.units[0].sky = false;
+    minutes(&mut bench, 120);
+    assert_eq!(stat(&bench, 0, Stat::OutsideMinutes), outside);
+}
+
+#[test]
+fn coming_within_30_feet_completes_a_track_once() {
+    let mut bench = Bench::new(&[0, 75]);
+    bench.field.units.iter_mut().for_each(|u| u.sky = true);
+    bench.field.units[1].beeper.link.locate.open = true;
+    bench.run(1000);
+    let walk = |bench: &mut Bench, east: i32| {
+        bench.field.units[0].machine.still = false;
+        bench.run(2000);
+        bench.field.units[0].place.east = east;
+        bench.field.units[0].machine.still = true;
+        bench.run(30_000);
+        stat(bench, 0, Stat::Tracked)
+    };
+    bench.hands(0, "dddppp");
+    bench.run(15_000);
+    assert_eq!(bench.screen(0), Screen::Located);
+    assert_eq!(walk(&mut bench, 40), 0);
+    assert_eq!(walk(&mut bench, 45), 1);
+    assert_eq!(friendship(&bench, 0), 20);
+    assert_eq!(walk(&mut bench, 40), 1);
+    assert_eq!(walk(&mut bench, 50), 1, "still the same track");
+    assert_eq!(walk(&mut bench, 0), 1);
+    assert_eq!(walk(&mut bench, 60), 2);
+}
+
+#[test]
+fn carrots_and_flights_are_counted() {
+    let mut bench = Bench::new(&[0]);
+    // Low over the ground, with the hook going down all the time.
+    bench.hands(0, "ddddpddpdpdddddddddddd");
+    let mut crashes = 0;
+    while crashes < 5 || stat(&bench, 0, Stat::Carrots) == 0 {
+        assert!(crashes < 60);
+        let before = friendship(&bench, 0);
+        bench.hands(0, "p");
+        if friendship(&bench, 0) > before {
+            crashes += 1;
+            bench.run(3000);
+            bench.hands(0, "pdddddddddddd");
+        }
+    }
+    assert!(friendship(&bench, 0) >= 24);
 }
 
 fn up(bench: &mut Bench, i: usize) -> Edge {
