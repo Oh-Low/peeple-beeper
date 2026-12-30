@@ -290,7 +290,7 @@ impl Ui {
             && (self.music.open || self.fishing.playing() || self.farming.playing())
     }
 
-    pub(super) fn draw_beeple(&self, c: &mut Canvas, time: Time, now: u32) {
+    pub(super) fn draw_beeple(&self, c: &mut Canvas, now: u32) {
         if self.music.open {
             return self.music.draw(c);
         }
@@ -326,7 +326,8 @@ impl Ui {
         } else {
             menus::draw_mascot(c, self.mascot);
         }
-        chrome::title_and_time(c, "BEEPLE", time);
+        // No time here, since it would cover the picture.
+        chrome::title(c, "BEEPLE");
         draw_label(c, 13, tab.label(), !page.inside);
 
         if page.inside {

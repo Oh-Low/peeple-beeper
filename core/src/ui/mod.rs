@@ -549,7 +549,7 @@ impl Ui {
             Screen::AskTrack => self.draw_ask_track(c, link),
             Screen::Tracked => self.draw_tracked(c),
             Screen::Tracks => self.draw_tracks(c, link, time, hal.now()),
-            Screen::Beeple => self.draw_beeple(c, time, hal.now()),
+            Screen::Beeple => self.draw_beeple(c, hal.now()),
             Screen::PickSong => self.draw_songs(c, time),
             Screen::Settings => self.draw_settings(c, link),
             Screen::EditName | Screen::WriteMessage => self.editor.draw(c, "", time),
