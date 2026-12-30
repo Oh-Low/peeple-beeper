@@ -5,6 +5,8 @@
 //! mascot, and the kept songs are taken off the end of the save.
 //!
 //! The main menu and the Peeple menu have a new look, so their pictures are not compared.
+//! The time at the top right of other pages has a new frame, so that corner is left out, or the
+//! whole top while a page slides.
 
 use beeper::canvas::Canvas;
 use beeper::gps::Offset;
@@ -60,6 +62,8 @@ pub struct Pair {
     sliding: Vec<u32>,
     /// Until when a menu with the new look may be on the screen, or sliding off it.
     restyled: Vec<u32>,
+    /// Until when a page with the time on it may be sliding.
+    top_slides: Vec<u32>,
     /// Whether a press may open the song maker.
     pub music: bool,
     /// What was done, to print when the two differ.
@@ -85,6 +89,7 @@ impl Pair {
             turned: vec![false; n],
             sliding: vec![0; n],
             restyled: vec![0; n],
+            top_slides: vec![0; n],
             music: false,
             log: Vec::new(),
         };
@@ -187,6 +192,16 @@ impl Pair {
         matches!(self.screen(i), Screen::Menu | Screen::Peeple)
     }
 
+    fn has_time(&self, i: usize) -> bool {
+        use Screen::*;
+        match self.screen(i) {
+            Beeple => !self.field.units[i].beeper.ui.is_in_game(),
+            Inbox | Read | Outbox | ReadSent | PickContact | PickMessage | WriteMessage
+            | Tracks | NameSong | PickSong | EditName => true,
+            _ => false,
+        }
+    }
+
     pub fn tick(&mut self, ms: u32) {
         self.now = self.now.wrapping_add(ms);
         let (h, m) = self.clock.time.unwrap_or((255, 255));
@@ -196,9 +211,15 @@ impl Pair {
             // One slide can start from what the last one left on the screen.
             let left = self.now.wrapping_sub(ms) < self.restyled[i];
             let before = self.is_restyled(i);
+            let top_left = self.now.wrapping_sub(ms) < self.top_slides[i];
+            let had_time = self.has_time(i);
             self.field.tick(i, self.now, self.clock);
             if before || self.is_restyled(i) || left && self.screen(i) != screen {
                 self.restyled[i] = self.now + 250;
+            }
+            let changed = self.screen(i) != screen || self.has_time(i) != had_time;
+            if changed && (had_time || self.has_time(i) || top_left) {
+                self.top_slides[i] = self.now + 250;
             }
             if std::mem::take(&mut self.turned[i]) {
                 self.sliding[i] = self.now + 200;
@@ -225,7 +246,22 @@ impl Pair {
             let m = &unit.machine;
             let theirs = unsafe { std::slice::from_raw_parts(c::c_display(i as c_int), 1024) };
             let rows = if self.now < self.garbled[i] { 128 * 6 } else { 1024 };
-            if self.now >= self.restyled[i] && m.canvas.0[..rows] != theirs[..rows] {
+            // The time and its frame are in the top 11 rows.
+            let from = match () {
+                _ if self.now < self.top_slides[i] => 0,
+                _ if self.has_time(i) => 102,
+                _ => 128,
+            };
+            let same = |(at, (a, b)): (usize, (&u8, &u8))| {
+                let skip = match at / 128 {
+                    0 if at % 128 >= from => 0xff,
+                    1 if at % 128 >= from => 0x07,
+                    _ => 0,
+                };
+                (a ^ b) & !skip == 0
+            };
+            let pictures = m.canvas.0[..rows].iter().zip(&theirs[..rows]);
+            if self.now >= self.restyled[i] && !pictures.enumerate().all(same) {
                 self.fail(i, &format!("screens\nRust:\n{}\nC:\n{}", show(&m.canvas.0), show(theirs)));
             }
             let mut len = 0;

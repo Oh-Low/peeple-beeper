@@ -79,21 +79,57 @@ pub fn title_and_time(c: &mut Canvas, s: impl AsRef<[u8]>, time: Time) -> bool {
     let s = s.as_ref();
     if !c.is_tall() {
         title(c, s);
-        c.small(107, 3, time_text(time));
+        framed_right(c, 1, time_text(time));
         return true;
     }
-    let short = width(s) <= 32;
+    let short = width(s) <= 31;
     if short {
-        c.small(6, 3, s);
+        // A cut corner, since there is no room beside the time for a long slant.
+        c.small(5, 3, s);
         for y in 0..9 {
             let left = (6 - y).max(1);
-            c.invert(left, 1 + y, 47 - left - y, 1);
+            c.invert(left, 1 + y, 38 - left - (y - 5).max(0), 1);
         }
     } else {
         title(c, s);
     }
-    c.small_right(c.width(), if short { 3 } else { 13 }, time_text(time));
+    framed_right(c, if short { 1 } else { 11 }, time_text(time));
     short
+}
+
+/// How much room `framed` takes, with its shadow.
+pub fn framed_width(s: impl AsRef<[u8]>) -> i32 {
+    width(s) + 6
+}
+
+fn framed_right(c: &mut Canvas, y: i32, s: impl AsRef<[u8]>) {
+    let s = s.as_ref();
+    framed(c, c.width() - framed_width(s), y, s);
+}
+
+/// Small text in a thin frame with two corners cut as on a title bar, and a shadow below it and to
+/// its right. It is 10 high.
+pub fn framed(c: &mut Canvas, left: i32, y: i32, s: impl AsRef<[u8]>) {
+    const CUT: i32 = 3;
+    let s = s.as_ref();
+    let bottom = y + 8;
+    let right = left + framed_width(s) - 1;
+    let last = right - 1;
+    // It can go over a mascot.
+    c.erase(left, y, framed_width(s), 10);
+    c.small(left + 3, y + 1, s);
+    c.hline(left + CUT, y, right - left - CUT);
+    c.line(left + CUT, y, left, y + CUT);
+    c.vline(left, y + CUT, 8 - CUT + 1);
+    c.hline(left, bottom, right - left - CUT);
+    c.line(last - CUT, bottom, last, bottom - CUT);
+    c.vline(last, y, 8 - CUT + 1);
+
+    c.hline(left + 1, bottom + 1, right - left - CUT);
+    c.vline(right, y + 1, 8 - CUT + 1);
+    // Twice, since two slanted lines side by side have holes between them.
+    c.line(right - CUT, bottom, right, bottom - CUT);
+    c.line(right - CUT, bottom + 1, right, bottom - CUT + 1);
 }
 
 /// The top of a page: the title bar, the time, and a rule under them. Returns where the rest of
@@ -104,7 +140,7 @@ pub fn page(c: &mut Canvas, s: impl AsRef<[u8]>, time: Time) -> i32 {
         c.hline(1, 13, if c.is_tall() { 45 } else { 90 });
         LIST_Y
     } else {
-        c.hline(1, 16, 42);
+        c.hline(1, 16, 36);
         LIST_Y + 7
     }
 }

@@ -1,6 +1,6 @@
 //! The main menu, the Peeple menu, and adding a contact.
 
-use super::chrome::{lines, picture_half, time_text, Time};
+use super::chrome::{framed, framed_width, lines, picture_half, time_text, Time};
 use super::{clock, find, Go, Screen, Ui};
 use crate::beeper::Link;
 use crate::canvas::{width, Canvas, Font, WIDTH};
@@ -120,31 +120,9 @@ fn draw_status(c: &mut Canvas, time: Time, battery: Option<Battery>) {
     const GAP: i32 = 2;
     let mut left = 1;
     for s in [time_text(time), battery_text(battery)] {
-        let right = left + width(s) + 5;
-        c.small(left + 3, 1, s);
-        draw_plaque(c, left, right);
-        left = right + 1 + GAP;
+        framed(c, left, 0, s);
+        left += framed_width(s) + GAP;
     }
-}
-
-/// A thin frame from `left` up to `right`, with two corners cut as on a title bar,
-/// and a shadow below it and to its right.
-fn draw_plaque(c: &mut Canvas, left: i32, right: i32) {
-    const BOTTOM: i32 = 8;
-    const CUT: i32 = 3;
-    let last = right - 1;
-    c.hline(left + CUT, 0, right - left - CUT);
-    c.line(left + CUT, 0, left, CUT);
-    c.vline(left, CUT, BOTTOM - CUT + 1);
-    c.hline(left, BOTTOM, right - left - CUT);
-    c.line(last - CUT, BOTTOM, last, BOTTOM - CUT);
-    c.vline(last, 0, BOTTOM - CUT + 1);
-
-    c.hline(left + 1, BOTTOM + 1, right - left - CUT);
-    c.vline(right, 1, BOTTOM - CUT + 1);
-    // Twice, since two slanted lines side by side have holes between them.
-    c.line(right - CUT, BOTTOM, right, BOTTOM - CUT);
-    c.line(right - CUT, BOTTOM + 1, right, BOTTOM - CUT + 1);
 }
 
 fn battery_text(battery: Option<Battery>) -> Label {

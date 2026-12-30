@@ -255,7 +255,7 @@ impl Ui {
     // --- Drawing ---
 
     /// Games are always drawn wide.
-    pub(super) fn is_in_game(&self) -> bool {
+    pub fn is_in_game(&self) -> bool {
         self.screen == Screen::Beeple
             && (self.music.open || self.fishing.playing() || self.farming.playing())
     }
