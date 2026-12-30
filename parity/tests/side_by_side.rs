@@ -396,7 +396,7 @@ fn both_versions_make_the_same_songs() {
         let mut pair = Pair::new(&[Offset { north: 0, east: 0 }], &[]);
         pair.music = true;
         pair.tick(0);
-        for key in "ddddpddpup".chars() {
+        for key in "ddddpddpddp".chars() {
             pair.knob(0, match key {
                 'd' => Knob::Clockwise,
                 'u' => Knob::CounterClockwise,

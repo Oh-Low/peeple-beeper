@@ -4,8 +4,8 @@
 //! a notice. So the song maker opens only if `music` is set, for a pager that is alone and keeps its
 //! mascot, and the kept songs are taken off the end of the save.
 //!
-//! So did Starlina. The knob does not go past either end of the first 12 Beeple, since the next one
-//! would differ.
+//! So did Starlina and Speed Lock. The knob does not go past either end of the first 12 Beeple or the
+//! first 3 games, since the next one would differ.
 //!
 //! The main menu and the Peeple menu have a new look, so their pictures are not compared.
 //! The Stats tab has real numbers now, so it is not compared either.
@@ -50,6 +50,8 @@ const C_VERSION: u8 = 17;
 const RINGS_BYTES: usize = COUNT * (1 + 3 + 2 * 16);
 /// After those, seven counts for all time and today, and friendship.
 const STATS_BYTES: usize = COUNT * (2 * 7 * 4 + 2);
+/// How many games the C version has, with Music.
+const C_GAMES: usize = 3;
 /// How many Beeple the C version has.
 const C_COUNT: usize = 12;
 
@@ -176,6 +178,8 @@ impl Pair {
         match event {
             Knob::Clockwise if ui.is_picking_beeple() && ui.mascot + 1 == C_COUNT => return,
             Knob::CounterClockwise if ui.is_picking_beeple() && ui.mascot == 0 => return,
+            Knob::Clockwise if ui.picking_game() == Some(C_GAMES - 1) => return,
+            Knob::CounterClockwise if ui.picking_game() == Some(0) => return,
             _ => {}
         }
         let moving = self.turned[i] || self.now < self.sliding[i];

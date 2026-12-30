@@ -4,6 +4,7 @@ pub mod farming;
 pub mod fishing;
 pub mod music;
 pub mod pond;
+pub mod speed_lock;
 
 /// Games move in steps of this long, however often the screen is drawn.
 const STEP_MS: u32 = 20;

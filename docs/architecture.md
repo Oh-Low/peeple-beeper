@@ -42,7 +42,7 @@ So a new board with the same parts needs one new crate like `rp2350/`. A board w
 | `beeper.rs` | The pager, and one step of it |
 | `radio/` | Frames, encryption, pairing, messages, relaying, and locating. `radio/frames.rs` has the layout of every frame |
 | `ui/` | The screens. `ui/mod.rs` has the list of them and moves between them |
-| `games/` | The pond, Fishing, Farming, and Music |
+| `games/` | The pond, Fishing, Farming, Speed Lock, and Music |
 | `store.rs` | The saved format, and reading every older one |
 | `contacts.rs`, `gps.rs`, `motion.rs` | Contacts and quick messages, GPS sentences and distances, and steps and which edge is up |
 | `canvas.rs`, `font.rs`, `art.rs`, `sketches.rs` | Drawing |
@@ -64,7 +64,7 @@ One step (`Beeper::tick`) never waits. The board calls it over and over.
 | Command | What it checks |
 |---|---|
 | `make test` | The pager, several pagers together, the drivers against fake parts, stack use, and the tools |
-| `make compare` | The same random input to this pager and the C one, comparing every screen, sound, and saved byte. It leaves out ringtones, the look of the main menu and the Peeple menu, the frame around the time, Starlina, and the smaller pictures of the Beeple, which came later. `SEED`, `RUNS`, and `STEPS` change how much |
+| `make compare` | The same random input to this pager and the C one, comparing every screen, sound, and saved byte. It leaves out ringtones, the look of the main menu and the Peeple menu, the frame around the time, Starlina, Speed Lock, and the smaller pictures of the Beeple, which came later. `SEED`, `RUNS`, and `STEPS` change how much |
 | `make check` | Lints |
 
 `parity` builds the C version from commit `4b3aea4` in this repository's history, so it needs a full clone and a C compiler. When this pager is meant to behave differently from then on, `parity` has done its job and can be removed.

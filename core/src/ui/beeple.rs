@@ -6,6 +6,7 @@ use super::stats::{Stat, BEST_FRIEND, FOR_GAME};
 use super::{menus, Go, Screen, Ui};
 use crate::canvas::{width, wrap, Canvas, Font, Pane, WIDTH};
 use crate::games::music::Pick;
+use crate::games::speed_lock;
 use crate::hal::Hal;
 use crate::mascots;
 use crate::sketches;
@@ -41,9 +42,11 @@ static SPANS: [&str; 2] = ["Today", "All time"];
 const TODAY: usize = 0;
 
 /// Each with where its label goes.
-static GAMES: [(&str, i32); 3] = [("Fishing", 21), ("Farming", 19), ("Music", 23)];
+static GAMES: [(&str, i32); 4] =
+    [("Fishing", 21), ("Farming", 19), ("Music", 23), ("Speed Lock", 10)];
 const FISHING: usize = 0;
 const FARMING: usize = 1;
+const MUSIC: usize = 2;
 
 struct Turn {
     from: usize,
@@ -94,18 +97,29 @@ impl Ui {
         self.screen == Screen::Beeple && !self.is_in_game() && self.beeple.tab() == Tab::Stats
     }
 
+    /// Which game the knob is on, while it changes that.
+    pub fn picking_game(&self) -> Option<usize> {
+        let page = &self.beeple;
+        let picking = self.screen == Screen::Beeple && !self.is_in_game() && page.inside;
+        (picking && page.tab() == Tab::Games).then_some(page.game)
+    }
+
     /// Whether the knob changes the chosen Beeple.
     pub fn is_picking_beeple(&self) -> bool {
         let page = &self.beeple;
         self.screen == Screen::Beeple && !self.is_in_game() && page.inside && page.tab() == Tab::Select
     }
 
-    pub(super) fn turn_beeple(&mut self, now: u32, dir: i32) {
+    pub(super) fn turn_beeple(&mut self, hal: &mut dyn Hal, dir: i32) {
+        let now = hal.now();
         if self.fishing.playing() {
             return;
         }
         if self.farming.playing() {
             return self.farming.turn(dir);
+        }
+        if self.lock.playing() {
+            return self.lock.turn(hal, dir);
         }
         if self.music.open {
             return self.music.turn(dir);
@@ -145,6 +159,12 @@ impl Ui {
             self.fishing.press(hal);
         } else if self.farming.playing() {
             self.farming.press(now);
+        } else if self.lock.playing() {
+            let shut = !self.lock.is_open();
+            self.lock.press(hal);
+            if shut && self.lock.is_open() {
+                self.stats.befriend(now, self.mascot, FOR_GAME);
+            }
         } else if self.beeple.turning(now).is_some() {
         } else if !self.beeple.inside {
             self.beeple.inside = true;
@@ -152,10 +172,11 @@ impl Ui {
             match self.beeple.game {
                 FISHING => self.fishing.start(hal),
                 FARMING => self.farming.start(now),
-                _ => {
+                MUSIC => {
                     self.music.play(&self.rings[self.mascot], now);
                     self.stats.befriend(now, self.mascot, FOR_GAME);
                 }
+                _ => self.lock.show_title(),
             }
         }
         Go::Stay
@@ -164,7 +185,8 @@ impl Ui {
     pub(super) fn back_beeple(&mut self, hal: &mut dyn Hal) {
         if self.music.open {
             self.music.back(hal);
-        } else if self.fishing.playing() || self.farming.playing() {
+        } else if self.lock.playing() && self.lock.back(hal) {
+        } else if self.is_in_game() {
             self.stop_games(hal);
         } else {
             self.beeple.turn = None;
@@ -184,6 +206,9 @@ impl Ui {
         if self.farming.playing() {
             self.farming.stop(hal);
         }
+        if self.lock.playing() {
+            self.lock.stop(hal);
+        }
     }
 
     /// Whether tipping the pager steers something.
@@ -196,12 +221,14 @@ impl Ui {
         if self.screen != Screen::Beeple {
             self.fishing.dismiss();
             self.farming.dismiss();
+            self.lock.dismiss();
             return;
         }
         let (fighting, flying) = (self.fishing.fighting(), self.farming.flying());
         let carrots = self.farming.carrots();
         self.fishing.tick(hal);
         self.farming.tick(hal);
+        self.lock.tick(hal);
         // A fight ends only with a catch, and a flight only with a crash.
         let caught = fighting && !self.fishing.fighting();
         let crashed = flying && !self.farming.flying();
@@ -216,8 +243,8 @@ impl Ui {
         if caught || crashed {
             self.stats.befriend(now, self.mascot, FOR_GAME);
         }
-        // Tipping is not a touch, and a flight can go a while without one.
-        if self.fishing.fighting() || self.farming.flying() {
+        // Moving the pager is not a touch, and a flight can go a while without one.
+        if self.fishing.fighting() || self.farming.flying() || self.lock.is_timed() {
             self.light.hold(hal.now());
         }
     }
@@ -287,7 +314,10 @@ impl Ui {
     /// Games are always drawn wide.
     pub fn is_in_game(&self) -> bool {
         self.screen == Screen::Beeple
-            && (self.music.open || self.fishing.playing() || self.farming.playing())
+            && (self.music.open
+                || self.fishing.playing()
+                || self.farming.playing()
+                || self.lock.playing())
     }
 
     pub(super) fn draw_beeple(&self, c: &mut Canvas, now: u32) {
@@ -299,6 +329,9 @@ impl Ui {
         }
         if self.farming.playing() {
             return self.farming.draw(c);
+        }
+        if self.lock.playing() {
+            return self.lock.draw(c, now);
         }
 
         let page = &self.beeple;
@@ -368,7 +401,8 @@ impl Ui {
             Tab::Games => match choice {
                 FISHING => c.rows(9, 33, &sketches::FISHING),
                 FARMING => c.rows(2, 35, &sketches::FARM),
-                _ => c.rows(23, 34, &sketches::MUSIC),
+                MUSIC => c.rows(23, 34, &sketches::MUSIC),
+                _ => speed_lock::draw_icon(c),
             },
         }
     }

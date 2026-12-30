@@ -33,6 +33,31 @@ struct Bench {
     /// A press began on a screen: how far it was dragged since the last click of the knob, and
     /// whether it moved at all.
     drag: Option<(i32, bool)>,
+    /// What is being done to the pager in front, and since when.
+    stunt: Option<(Stunt, u32)>,
+}
+
+/// For Speed Lock.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stunt {
+    /// Upside down and back.
+    Flip,
+    Shake,
+    /// Two raps on the table it lies on.
+    Knock,
+}
+
+impl Stunt {
+    const MS: u32 = 900;
+
+    fn accel(self, elapsed: u32) -> (i16, i16, i16) {
+        match self {
+            Stunt::Flip => (0, 0, -1000),
+            Stunt::Shake if elapsed % 160 < 80 => (1600, 0, 1000),
+            Stunt::Knock if matches!(elapsed, 400..=440 | 650..=690) => (0, 0, 1200),
+            Stunt::Shake | Stunt::Knock => (0, 0, 1000),
+        }
+    }
 }
 
 impl Bench {
@@ -212,12 +237,22 @@ impl Bench {
             Event::Letter(b' ') => {}
             Event::Letter(b'j') => self.turn(true),
             Event::Letter(b'k') => self.turn(false),
+            Event::Letter(b'f') if self.is_cracking() => self.stunt = Some((Stunt::Flip, sdl::ticks())),
+            Event::Letter(b's') if self.is_cracking() => self.stunt = Some((Stunt::Shake, sdl::ticks())),
+            Event::Letter(b't') if self.is_cracking() => self.stunt = Some((Stunt::Knock, sdl::ticks())),
             Event::Letter(letter) => self.field.units[self.focus].beeper.ui.insert(letter),
         }
     }
 
+    /// Whether the pager in front has a lock to crack.
+    fn is_cracking(&self) -> bool {
+        self.field.units[self.focus].beeper.ui.lock.is_locked()
+    }
+
     fn tick(&mut self, now: u32) {
         let clock = clock();
+        self.stunt = self.stunt.filter(|&(_, since)| now.wrapping_sub(since) < Stunt::MS);
+        let cracking = self.is_cracking();
         let (right, down) = self.window.arrows_held();
         for i in 0..self.field.units.len() {
             let unit = &mut self.field.units[i];
@@ -227,6 +262,13 @@ impl Bench {
                 let held = (i == self.focus) as i32 * TIP;
                 ((-right * held) as i16, (down * held) as i16, 1000)
             });
+            if i == self.focus && cracking {
+                const TURN: i32 = 4;
+                let degrees = &mut unit.machine.heading_deg;
+                *degrees = (*degrees + right * TURN).rem_euclid(360);
+                let stunt = self.stunt.map(|(stunt, since)| stunt.accel(now.wrapping_sub(since)));
+                unit.machine.accel = stunt;
+            }
             self.field.tick(i, now, clock);
             self.save(i);
         }
@@ -307,6 +349,7 @@ fn run() -> Result<(), String> {
         on_disk: Vec::new(),
         phases: Vec::new(),
         drag: None,
+        stunt: None,
     };
     (0..3).for_each(|_| bench.add());
 

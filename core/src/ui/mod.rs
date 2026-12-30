@@ -18,7 +18,7 @@ use crate::beeper::Link;
 use crate::canvas::{Canvas, Edge};
 use crate::contacts::{NodeId, QuickMessages};
 use crate::games::music::{Music, Ring, Song, Songs};
-use crate::games::{farming::Farming, fishing::Fishing};
+use crate::games::{farming::Farming, fishing::Fishing, speed_lock::SpeedLock};
 use crate::hal::{Hal, Knob, Note};
 use crate::mascots;
 use crate::motion::Upright;
@@ -124,6 +124,7 @@ pub struct Ui {
     beeple: BeeplePage,
     fishing: Fishing,
     farming: Farming,
+    pub lock: SpeedLock,
     music: Music,
     pub songs: Songs,
     /// The last song open with each mascot, which it rings with. One with no notes is the plain beep.
@@ -167,6 +168,7 @@ impl Ui {
             beeple: BeeplePage::new(),
             fishing: Fishing::new(),
             farming: Farming::new(),
+            lock: SpeedLock::new(),
             music: Music::new(),
             songs: Songs::new(),
             rings: [Song::EMPTY; mascots::COUNT],
@@ -263,8 +265,9 @@ impl Ui {
             self.stats.add(hal.now(), self.mascot, Stat::OutsideMinutes, outside);
         }
         self.stats.tick(hal.now(), self.steps.new_day);
-        // Tipping the pager to steer is not turning it.
-        if let Some(accel) = accel.filter(|_| !self.is_tilt_steered()) {
+        // Moving the pager in a game is not turning the screen.
+        let is_moved = self.is_tilt_steered() || self.lock.is_locked();
+        if let Some(accel) = accel.filter(|_| !is_moved) {
             self.upright.read(&accel, hal.now());
         }
         self.tick_games(hal);
@@ -363,7 +366,7 @@ impl Ui {
             Screen::EditName | Screen::WriteMessage | Screen::NameSong => {
                 return self.editor.turn(dir)
             }
-            Screen::Beeple => return self.turn_beeple(hal.now(), dir),
+            Screen::Beeple => return self.turn_beeple(hal, dir),
             Screen::Alert
             | Screen::Pair
             | Screen::Sending

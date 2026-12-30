@@ -30,7 +30,7 @@ The Peeple Beeper is a handheld pager that needs no phone, network, or account. 
 - find each other, with a distance and an arrow;
 - pass along messages for other pagers, so a message can travel further than one radio can reach.
 
-It also has thirteen mascots called Beeple, a step counter, two games, and a small music maker.
+It also has thirteen mascots called Beeple, a step counter, three games, and a small music maker.
 
 A pager has a 128 × 64 black and white screen, a knob that turns and presses, a Back button, a long range (LoRa) radio, GPS, a compass and tilt sensor, a vibration motor, a small speaker, a backlight, and a rechargeable battery.
 
@@ -454,7 +454,7 @@ Stats has two views, Today and All time. Everything is counted for the mascot ch
 | Right 3 | Fish | Each catch in Fishing |
 | Right 4 | Carrots | Each one hooked in Farming |
 
-Friendship goes from 0 to 100. A message sent adds 5, and so does landing a fish, finishing a flight in Farming, or opening Music. Completing a track adds 20. Every mascot loses 1 an hour while the pager is on.
+Friendship goes from 0 to 100. A message sent adds 5, and so does landing a fish, finishing a flight in Farming, opening a lock in Speed Lock, or opening Music. Completing a track adds 20. Every mascot loses 1 an hour while the pager is on.
 
 Times are shown in seconds, minutes, hours, or days, whichever is the largest that fits. New counts are saved the way new steps are. Friendship that has only faded is saved with the next count or at the end of the day.
 
@@ -495,6 +495,45 @@ A plane flies to the right while the world scrolls past. Turning the knob moves 
 Obstacles come in groups that leave a way through. Groups get further apart as the speed rises, and further still while the UFO is there. The UFO holds its fire if an obstacle would arrive together with the shot.
 
 Hitting an obstacle or a shot ends the flight. Collisions are exact to the pixel. The hook cannot crash. The plane falls, and the score appears. A press starts again, after a 600 ms pause that stops a late press from skipping the score.
+
+### Speed Lock
+
+A safe with a dial of 25 numbers, about one turn of the knob. The dial is a black drum along the bottom with white pips, under an arrow. About 15 pips show at a time, with a wide one and a number on every fifth. After 25 it goes back to 1. Turning the knob clockwise turns the dial right, which brings lower numbers to the arrow.
+
+It opens on a page with its name, a safe dial that turns back and forth, and two options: "start game" and the difficulty. Pressing the difficulty lets the knob change it, and pressing again or Back is done. It goes back to Easy when the pager is turned off. Back during a game returns to this page.
+
+| Difficulty | Directions | Seconds | Pool besides the dial | At most |
+|---|---|---|---|---|
+| Easy | 3 | 120 | None | 0 |
+| Medium | 3 | 60 | None | 0 |
+| Hard | 6 | 60 | UPSIDE DOWN, SHAKESHAKE | 2 |
+| Really? | 8 | 45 | Those and a compass point | 2 |
+| Locksmith | 12 | 45 | Those, KNOCK KNOCK, and DON'T | 4 |
+
+Every round is made up anew. Where there is a pool, a round draws at least one from it and never more than a third of the directions. None comes twice in a round. The rest are turns of the dial.
+
+1. Directions are shown, such as "3 left, 2 right, 1 left". Left and right alternate, each is 1 to 3 times, and all are random. They are listed in a frame at the left, three at a time, each with as many arrows as times. The one being followed is at the top, next to an arrow in the frame's top right corner. When it is done the list slides up a row over 200 ms, and the one that was done leaves struck out.
+2. Each direction has its own number, which is never shown. The pager buzzes for 80 ms each time that number is under the arrow. It is at least 5 pips from the one before it.
+3. When the number has been passed as many times as the direction says, stopping on it and turning back the other way goes on to the next one. Up to 2 pips past it still counts as on it. Going over the number again without a full turn does not count.
+4. As on a real lock, the first number can be passed any number of times more. Stopping anywhere else just means going around to it again. On the later ones, going too far gives a long buzz, and the count for that direction starts over.
+5. The last row of the list is "UNLOCK". It slides up to the arrow 400 ms after the dial stops on the last number, and back down if the dial goes too far. On the last number, pressing the knob opens the lock, with "SUCCESS". It can be up to 2 pips off either way. Pressing anywhere else does nothing. A press starts a new lock, after a 600 ms pause.
+6. The time left is shown at the right in seven-segment digits. It counts down from the first click. At zero there is a long buzz and "TIME UP", and a press starts a new lock.
+
+The other directions are mostly moves of the whole pager. They come in a random order between the turns of the dial, never first or last. When one follows a number, the move is made while stopped on that number, up to 2 pips off either way. A 150 ms buzz says it is done.
+
+| Direction | What counts |
+|---|---|
+| UPSIDE DOWN | On its face or with its top edge down, for 250 ms |
+| SHAKESHAKE | Four jolts of 1.6 g, each within 400 ms of the last |
+| NORTH, EAST, SOUTH, WEST | The top of the pager within 30 degrees of it, tilted 20 degrees at most and still, for 250 ms |
+| KNOCK KNOCK | Two raps on the table the pager lies on, screen up. Each is a jump of 0.08 g. It has to lie quiet for 300 ms first, and the second comes 80 to 1000 ms after the first |
+| DON'T | Not turning or pressing the knob for 2 seconds |
+
+DON'T slides up to the arrow 400 ms after the dial stops on the number before it. A touch then gives a long buzz, takes 5 seconds off the clock, and starts the 2 seconds over. Touches in the first 400 ms, or within 400 ms of one that cost time, are free.
+
+If the pager's tilt sensor or compass does not answer, turns of the dial take the place of the directions that need it.
+
+The best time is not kept.
 
 ### Music
 
@@ -570,8 +609,9 @@ The bench is a window with several pagers that run the real product layer.
 - Each has buttons to move it north, east, south, or west by 5 feet (25 with Shift), and to turn it by 15 degrees (45 with Shift).
 - Each can be turned onto either side and back. The window shows it as someone holding it that way would see it.
 - Each can be set flat or tipped, still or moving, and with or without a view of the sky. "Moving" also makes steps.
-- The knob works by scrolling, dragging, clicking, or the keyboard. The arrow keys tip the pager while a fish is being fought.
+- The knob works by scrolling, dragging, clicking, or the keyboard. The arrow keys tip the pager while a fish is being fought. In Speed Lock, F turns it upside down and back, S shakes it, T raps the table twice, and the left and right arrow keys turn it around.
 - All speakers are mixed into the computer's sound.
+- A pager's screen shakes in the window while its motor runs.
 - Each pager's saved data is kept in a file in the user's application folder.
 
 The bench uses the same storage format, protocol, and screens as the boards. It does not simulate collisions, noise, or the time a transmission takes.
@@ -616,7 +656,7 @@ Each board has a separate small program that checks the wiring without the pager
 - **An art converter** turns PNG pictures into the screen's format. An editor extension previews them.
 - **An image packer** makes the file that is dragged onto a board to install the firmware.
 - **Automated tests** cover GPS, messages, pairing, relaying, locating, storage, screens, and the board drivers, on simulated parts.
-- **A side-by-side test** gives this firmware and the earlier C firmware the same random input and compares every screen, sound, and saved byte. It leaves out ringtones, the look of the main menu and the Peeple menu, the frame around the time, Starlina, and the smaller pictures of the Beeple, which came later, and checks the song maker on its own.
+- **A side-by-side test** gives this firmware and the earlier C firmware the same random input and compares every screen, sound, and saved byte. It leaves out ringtones, the look of the main menu and the Peeple menu, the frame around the time, Starlina, Speed Lock, and the smaller pictures of the Beeple, which came later, and checks the song maker on its own.
 - **3D cases** exist for several versions of the hardware.
 
 The tests run on simulated hardware. They do not cover the code that is particular to each chip.
@@ -631,5 +671,5 @@ The tests run on simulated hardware. They do not cover the code that is particul
 **Not confirmed on real hardware**
 
 - Any of the Rust firmware. It has not been run on either board.
-- Which way the tilt sensor faces on either board. Until this is checked, Fishing may steer the wrong way, and the screen may turn upside down or at the wrong time.
+- Which way the tilt sensor faces on either board. Until this is checked, Fishing may steer the wrong way, UPSIDE DOWN in Speed Lock may count the wrong way up, KNOCK KNOCK may not work, and the screen may turn upside down or at the wrong time.
 - The time-to-full estimate on the RP2350 board. It still uses the Feather's smaller battery and slower charger.

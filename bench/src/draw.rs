@@ -159,6 +159,9 @@ pub fn draw(window: &Window, layout: &Layout, field: &Field, focus: usize) {
         } else {
             s.h = SCREEN_H;
         }
+        if unit.machine.motor_running() {
+            s.x += if unit.machine.now / 32 % 2 == 0 { DOT } else { -DOT };
+        }
         if i == focus {
             window.fill(&[Rect::new(s.x - 3, s.y - 3, s.w + 6, s.h + 6)], FOCUS);
             window.fill(&[Rect::new(s.x - 2, s.y - 2, s.w + 4, s.h + 4)], BACKGROUND);

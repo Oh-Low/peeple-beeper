@@ -1,5 +1,6 @@
 //! What the master document promises, on simulated pagers.
 
+use beeper::games::speed_lock::Step;
 use beeper::canvas::Edge;
 use beeper::gps::Offset;
 use beeper::hal::{Hal, Knob, Note, WallClock};
@@ -199,7 +200,7 @@ fn listen(bench: &mut Bench) -> Vec<(u16, u32)> {
 }
 
 /// Opens the song maker from the main menu.
-const TO_MUSIC: &str = "ddddpddpup";
+const TO_MUSIC: &str = "ddddpddpddp";
 
 /// Pager 1 writes two notes with the first mascot, and leaves without saving the song.
 fn with_ringtone() -> Bench {
@@ -456,6 +457,96 @@ fn carrots_and_flights_are_counted() {
         }
     }
     assert!(friendship(&bench, 0) >= 24);
+}
+
+/// Does what the lock on the first pager says, up to the last press.
+fn crack(bench: &mut Bench) {
+    let steps = bench.field.units[0].beeper.ui.lock.steps().to_vec();
+    for step in steps {
+        match step {
+            Step::Dial { way, times, .. } => {
+                let mut felt = 0;
+                while felt < times {
+                    let way = if way > 0 { Knob::Clockwise } else { Knob::CounterClockwise };
+                    bench.field.units[0].machine.push_knob(way);
+                    bench.run(STEP_MS);
+                    if bench.field.units[0].machine.motor_running() {
+                        felt += 1;
+                        bench.run(200);
+                    }
+                }
+            }
+            Step::Flip => {
+                bench.field.units[0].machine.accel = Some((0, 0, -1000));
+                bench.run(400);
+            }
+            Step::Shake => {
+                for _ in 0..4 {
+                    bench.field.units[0].machine.accel = Some((1600, 0, 1000));
+                    bench.run(80);
+                    bench.field.units[0].machine.accel = None;
+                    bench.run(80);
+                }
+            }
+            Step::Face(quarter) => {
+                bench.field.units[0].machine.heading_deg = quarter * 90;
+                bench.run(400);
+            }
+            Step::Knock => {
+                bench.run(500);
+                for _ in 0..2 {
+                    bench.field.units[0].machine.accel = Some((0, 0, 1200));
+                    bench.run(STEP_MS);
+                    bench.field.units[0].machine.accel = None;
+                    bench.run(200);
+                }
+            }
+            Step::HandsOff => bench.run(2600),
+        }
+        bench.field.units[0].machine.accel = None;
+        // The buzz for a move ends.
+        bench.run(200);
+    }
+}
+
+#[test]
+fn a_lock_is_cracked_by_feel() {
+    let mut bench = Bench::new(&[0]);
+    bench.hands(0, "ddddpddpdddp");
+    let title = |bench: &Bench| bench.field.units[0].beeper.ui.lock.is_on_title();
+    assert!(title(&bench));
+    // Down to the difficulty, change it, and back up to start.
+    for (level, (pick, steps)) in
+        [("", 3), ("dpdpu", 3), ("dpdpu", 6), ("dpdpu", 8), ("dpddpu", 12)].iter().enumerate()
+    {
+        bench.hands(0, pick);
+        assert!(title(&bench));
+        bench.hands(0, "p");
+        assert_eq!(bench.field.units[0].beeper.ui.lock.steps().len(), *steps);
+        crack(&mut bench);
+        assert_eq!(friendship(&bench, 0), 5 * level as u16);
+        bench.hands(0, "p");
+        assert_eq!(friendship(&bench, 0), 5 * (level as u16 + 1));
+        // Back goes to the opening page.
+        bench.hands(0, "b");
+        assert!(title(&bench));
+    }
+    // Then it stops changing the difficulty, leaves the game, and leaves the page.
+    bench.hands(0, "dpb");
+    assert!(title(&bench));
+    bench.hands(0, "bbb");
+    assert_eq!(bench.screen(0), Screen::Menu);
+}
+
+#[test]
+fn a_lock_not_cracked_in_time_stays_shut() {
+    let mut bench = Bench::new(&[0]);
+    bench.hands(0, "ddddpddpdddppd");
+    bench.run(120_500);
+    assert!(bench.field.units[0].beeper.ui.lock.is_out_of_time());
+    assert_eq!(friendship(&bench, 0), 0);
+    bench.hands(0, "p");
+    assert!(bench.field.units[0].beeper.ui.lock.is_locked());
 }
 
 fn up(bench: &mut Bench, i: usize) -> Edge {
