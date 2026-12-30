@@ -30,12 +30,30 @@ pub const DROP_MS: u32 = 600;
 
 // --- Fish ---
 
+/// How hard the fish in a pond are to follow. A harder pond needs only another of these.
+pub struct Temper {
+    /// Pixels a second.
+    speed: i32,
+    /// It changes its mind about once in this many steps, or 50 to the second.
+    turn_every: u32,
+    /// One in this many changes of mind is a dart, at this many percent of its speed.
+    dart_one_in: u32,
+    dart_percent: i32,
+    /// How gently it speeds up and turns. At 1 it does so at once.
+    ease: i32,
+}
+
+pub static CALM: Temper =
+    Temper { speed: 24, turn_every: 150, dart_one_in: 6, dart_percent: 130, ease: 8 };
+/// The first fish there was. No pond has it now, but it is a start for a harder one, and the
+/// comparison with the C version uses it.
+pub static WILD: Temper =
+    Temper { speed: 28, turn_every: 50, dart_one_in: 3, dart_percent: 150, ease: 5 };
+
 /// One row for each fish. To add one, write how it swims and give it a row.
 struct Kind {
     /// Runs every step and sets the fish's speed. The pond moves it and keeps it inside.
-    swim: fn(&mut Swim, &Kind, &mut dyn Hal),
-    /// Pixels a second.
-    speed: i32,
+    swim: fn(&mut Swim, &Temper, &mut dyn Hal),
     /// Pounds.
     weight: (u32, u32),
     /// Facing right, and `None` draws a stand-in shape. On the water, the ink
@@ -45,7 +63,7 @@ struct Kind {
 }
 
 static KINDS: [Kind; 1] =
-    [Kind { swim: skittish, speed: 28, weight: (5, 20), small: None, large: None }];
+    [Kind { swim: skittish, weight: (5, 20), small: None, large: None }];
 
 #[derive(Clone, Copy, Default)]
 struct Point {
@@ -100,9 +118,9 @@ impl Swim {
     }
 }
 
-/// Swims for a random spot, but often changes its mind on the way, sometimes with a dart at half
-/// again the speed. Rests a little at each spot it does reach.
-fn skittish(fish: &mut Swim, kind: &Kind, hal: &mut dyn Hal) {
+/// Swims for a random spot, but can change its mind on the way, sometimes with a dart. Rests a
+/// little at each spot it does reach.
+fn skittish(fish: &mut Swim, temper: &Temper, hal: &mut dyn Hal) {
     let to = Point { x: fish.goal.x - fish.at.x, y: fish.goal.y - fish.at.y };
     let far = to.length();
     let mut want = Point::default();
@@ -114,26 +132,26 @@ fn skittish(fish: &mut Swim, kind: &Kind, hal: &mut dyn Hal) {
     } else if far < 4 * PX {
         fish.rest = 3 + roll(hal, 15);
     } else {
-        let speed = per_step(kind.speed) * if fish.dart > 0 { 3 } else { 2 } / 2;
+        let speed = per_step(temper.speed) * if fish.dart > 0 { temper.dart_percent } else { 100 } / 100;
         want.x = (to.x as i64 * speed as i64 / far as i64) as i32;
         want.y = (to.y as i64 * speed as i64 / far as i64) as i32;
-        // About once a second.
-        turn = roll(hal, 50) == 0;
+        turn = roll(hal, temper.turn_every) == 0;
     }
     if turn {
         fish.goal = Point::anywhere(hal);
-        if roll(hal, 3) == 0 {
+        if roll(hal, temper.dart_one_in) == 0 {
             fish.dart = 10 + roll(hal, 10);
         }
     }
-    fish.speed.x += (want.x - fish.speed.x) / 5;
-    fish.speed.y += (want.y - fish.speed.y) / 5;
+    fish.speed.x += (want.x - fish.speed.x) / temper.ease;
+    fish.speed.y += (want.y - fish.speed.y) / temper.ease;
 }
 
 // --- Play ---
 
 pub struct Pond {
     kind: usize,
+    temper: &'static Temper,
     at: u32,
     settle: u8,
     level: Point,
@@ -153,11 +171,12 @@ pub struct Catch {
 }
 
 impl Pond {
-    pub fn new(hal: &mut dyn Hal) -> Pond {
+    pub fn new(temper: &'static Temper, hal: &mut dyn Hal) -> Pond {
         let kind = roll(hal, KINDS.len() as u32) as usize;
         let (at, goal) = (Point::anywhere(hal), Point::anywhere(hal));
         Pond {
             kind,
+            temper,
             at: hal.now(),
             settle: SETTLE_STEPS,
             level: Point::default(),
@@ -212,8 +231,7 @@ impl Pond {
         self.aim.y += aim_speed(tilt.y - self.level.y);
         self.aim.keep_in();
 
-        let kind = &KINDS[self.kind];
-        (kind.swim)(&mut self.fish, kind, hal);
+        (KINDS[self.kind].swim)(&mut self.fish, self.temper, hal);
         self.fish.go();
 
         let dx = (self.fish.at.x - self.aim.x) as i64;
@@ -487,5 +505,98 @@ impl Catch {
         draw_frame(c, (LEFT + panel, WIDTH - 1 + panel), (27, HEIGHT - 1), 5);
         readout(c, WIDTH - 4 + panel, 32, 3, self.weight);
         c.small(WIDTH - 15 + panel, 53, "lb");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hal::{Accel, Knob, Received};
+    use crate::games::STEP_MS;
+
+    struct Hands {
+        now: u32,
+        seed: u32,
+        tilt: Point,
+        canvas: Canvas,
+    }
+
+    impl Hal for Hands {
+        fn display(&mut self) -> &mut Canvas {
+            &mut self.canvas
+        }
+        fn flush(&mut self) {}
+        fn knob(&mut self) -> Option<Knob> {
+            None
+        }
+        fn back(&mut self) -> bool {
+            false
+        }
+        fn random(&mut self, out: &mut [u8]) {
+            for b in out {
+                self.seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                *b = (self.seed >> 24) as u8;
+            }
+        }
+        fn set_whisper(&mut self, _on: bool) {}
+        fn send(&mut self, _bytes: &[u8]) {}
+        fn receive(&mut self) -> Option<Received> {
+            None
+        }
+        fn load(&mut self, _out: &mut [u8]) -> usize {
+            0
+        }
+        fn save(&mut self, _bytes: &[u8]) -> bool {
+            true
+        }
+        fn now(&self) -> u32 {
+            self.now
+        }
+        fn accel(&mut self) -> Option<Accel> {
+            Some(Accel { x: -self.tilt.x as i16, y: self.tilt.y as i16, z: 1000, motor: false })
+        }
+    }
+
+    /// How long someone takes to land the fish, in seconds. They tip the pager toward where they
+    /// saw it a while ago.
+    fn seconds_to_land(temper: &'static Temper, seed: u32, late_ms: u32) -> f32 {
+        let mut hal =
+            Hands { now: 0, seed: seed * 7919, tilt: Point::default(), canvas: Canvas::new() };
+        let mut pond = Pond::new(temper, &mut hal);
+        let mut seen = std::collections::VecDeque::new();
+        while hal.now < 120_000 {
+            hal.now += STEP_MS;
+            let (fish, aim) = (pond.fish.at, pond.aim);
+            seen.push_back(Point { x: fish.x - aim.x, y: fish.y - aim.y });
+            if seen.len() as u32 > late_ms / STEP_MS {
+                seen.pop_front();
+            }
+            if pond.settle == 0 {
+                let off = seen[0];
+                let tip = |d: i32| (d * 9 / PX + d.signum() * TILT_DEAD).clamp(-300, 300);
+                hal.tilt = Point { x: tip(off.x), y: tip(off.y) };
+            }
+            if pond.tick(&mut hal).is_some() {
+                break;
+            }
+        }
+        hal.now as f32 / 1000.0
+    }
+
+    #[test]
+    fn a_calm_fish_is_far_easier_than_a_wild_one() {
+        const TRIES: usize = 101;
+        let usual = |temper| {
+            let mut all = [0.0; TRIES];
+            for (seed, seconds) in (1..).zip(&mut all) {
+                *seconds = seconds_to_land(temper, seed, 300);
+            }
+            all.sort_by(f32::total_cmp);
+            all[TRIES / 2]
+        };
+        let (calm, wild) = (usual(&CALM), usual(&WILD));
+        // The bar alone takes 5.
+        assert!((6.0..12.0).contains(&calm), "{calm} s");
+        assert!(wild > 2.0 * calm, "{calm} s and {wild} s");
     }
 }

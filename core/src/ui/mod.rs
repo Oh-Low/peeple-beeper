@@ -122,7 +122,7 @@ pub struct Ui {
     find: FindPage,
     settings: SettingsPage,
     beeple: BeeplePage,
-    fishing: Fishing,
+    pub fishing: Fishing,
     farming: Farming,
     pub lock: SpeedLock,
     music: Music,

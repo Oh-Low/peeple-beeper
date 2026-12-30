@@ -478,7 +478,7 @@ It opens on a page with its name carved into a wooden sign, "start game", how ma
 
 Weights run from 5.0 to 20.0 lb. Each is the average of four random numbers, so middle weights are common and extremes are rare.
 
-The fish swims for random spots, often changes its mind, sometimes darts at one and a half times its speed, and rests briefly. There is one kind of fish. Each kind has its own movement pattern, speed, weight range, and pictures, so more can be added. The fish pictures are stand-ins.
+The fish swims for random spots at 24 pixels a second. About every 3 seconds it changes its mind, and one time in six that is a short dart at 1.3 times its speed. It rests briefly at each spot it reaches. This is meant to be the easy pond. Speed, how often it turns, how often and how fast it darts, and how quickly it speeds up are one set of numbers, so a harder pond is another set. There is one kind of fish. Each kind has its own movement pattern, weight range, and pictures, so more can be added. The fish pictures are stand-ins.
 
 Ripples cross the pond and keep clear of the fish.
 
@@ -658,7 +658,7 @@ Each board has a separate small program that checks the wiring without the pager
 - **An art converter** turns PNG pictures into the screen's format. An editor extension previews them.
 - **An image packer** makes the file that is dragged onto a board to install the firmware.
 - **Automated tests** cover GPS, messages, pairing, relaying, locating, storage, screens, and the board drivers, on simulated parts.
-- **A side-by-side test** gives this firmware and the earlier C firmware the same random input and compares every screen, sound, and saved byte. It leaves out ringtones, the look of Fishing and its opening page, the look of the main menu and the Peeple menu, the frame around the time, Starlina, Speed Lock, and the smaller pictures of the Beeple, which came later, and checks the song maker on its own.
+- **A side-by-side test** gives this firmware and the earlier C firmware the same random input and compares every screen, sound, and saved byte. It leaves out ringtones, the look of Fishing, its opening page, and its calmer fish, the look of the main menu and the Peeple menu, the frame around the time, Starlina, Speed Lock, and the smaller pictures of the Beeple, which came later, and checks the song maker on its own.
 - **3D cases** exist for several versions of the hardware.
 
 The tests run on simulated hardware. They do not cover the code that is particular to each chip.

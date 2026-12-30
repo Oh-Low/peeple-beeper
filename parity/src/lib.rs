@@ -273,6 +273,8 @@ impl Pair {
             let top_left = self.now.wrapping_sub(ms) < self.top_slides[i];
             let had_time = self.has_time(i);
             let had_mascot = self.has_mascot(i);
+            // Its fish are the ones in the C version.
+            self.field.units[i].beeper.ui.fishing.temper = &beeper::games::pond::WILD;
             let was_fishing = self.field.units[i].beeper.ui.is_fishing();
             self.field.tick(i, self.now, self.clock);
             // The C version has no opening page for Fishing, so go straight past it.

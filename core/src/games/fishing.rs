@@ -1,7 +1,7 @@
 //! Waiting for a bite, and hooking it in time. The fight itself is in [`super::pond`].
 
 use super::panel::{draw_bar, draw_stripes, RIGHT};
-use super::pond::{self, Catch, Pond, DROP_MS};
+use super::pond::{self, Catch, Pond, Temper, DROP_MS};
 use super::sign;
 use crate::canvas::{width, Canvas, HEIGHT, WIDTH};
 use crate::hal::{roll, Hal};
@@ -25,11 +25,12 @@ enum Phase {
 
 pub struct Fishing {
     phase: Phase,
+    pub temper: &'static Temper,
 }
 
 impl Fishing {
     pub const fn new() -> Self {
-        Fishing { phase: Phase::Off }
+        Fishing { phase: Phase::Off, temper: &pond::CALM }
     }
 
     pub fn playing(&self) -> bool {
@@ -78,7 +79,7 @@ impl Fishing {
             Phase::Title => self.start(hal),
             Phase::Bite { .. } => {
                 hal.vibe(0);
-                self.phase = Phase::Fight(Pond::new(hal));
+                self.phase = Phase::Fight(Pond::new(self.temper, hal));
             }
             Phase::Caught { since, .. } if elapsed(hal.now(), since) >= DROP_MS => self.start(hal),
             _ => {}
