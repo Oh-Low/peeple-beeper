@@ -358,7 +358,7 @@ Moving between screens slides the picture for 200 ms. The slide is skipped when 
 | Beeple | Select, Stats, and Games |
 | Settings | See below |
 
-The main menu and the Peeple menu show the chosen mascot on the right half, or the bottom half when the pager is on its side. The clock and battery can be shown above the menu, each in a thin frame with cut corners and a shadow. The chosen row is a raised outline, as wide as its word, with a slanted end and a shadow, and the rows after it move down to make room. While charging, the battery also shows the time left in hours or minutes, until it reaches 100%.
+The main menu and the Peeple menu show the chosen mascot on the right half, or the bottom half when the pager is on its side. The clock and battery can be shown above the menu, each in a thin frame with cut corners and a shadow. The chosen row is a raised outline, as wide as its word, with its bottom right corner cut and a shadow, and the rows after it move down to make room. While charging, the battery also shows the time left in hours or minutes, until it reaches 100%.
 
 ### On its side
 

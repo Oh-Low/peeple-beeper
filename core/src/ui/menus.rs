@@ -84,8 +84,8 @@ impl Ui {
             match i.cmp(&self.sel) {
                 Ordering::Less => c.tall(4, y, label),
                 Ordering::Equal => {
-                    // The slant starts just after the last letter.
-                    draw_raised(c, y - up, 4 + width(label) + 12);
+                    // Wide enough to keep the cut corner off the last letter.
+                    draw_raised(c, y - up, 4 + width(label) + 4);
                     c.tall(4, y - up + 2, label);
                 }
                 // The raised row takes more room.
@@ -96,18 +96,21 @@ impl Ui {
     }
 }
 
-/// The outline of a bar with its right end slanted, and a shadow below it and to its right.
+/// The outline of a bar with its bottom right corner cut, and a shadow below it and to its right.
 /// There is room inside for a line of the tall font.
 fn draw_raised(c: &mut Canvas, y: i32, right: i32) {
     const LEFT: i32 = 1;
     const H: i32 = 10;
+    const CUT: i32 = 4;
     let end = right - 1;
     c.hline(LEFT, y, right - LEFT);
     c.vline(LEFT, y, H);
-    c.hline(LEFT, y + H, right - H - LEFT);
-    c.hline(LEFT + 1, y + H + 1, right - H - LEFT);
+    c.hline(LEFT, y + H, right - CUT - LEFT);
+    c.vline(end, y, H - CUT + 1);
+    c.hline(LEFT + 1, y + H + 1, right - CUT - LEFT);
+    c.vline(right, y + 1, H - CUT + 1);
     for (dx, dy) in [(0, 0), (1, 0), (1, 1)] {
-        c.line(end + dx, y + dy, end - H + dx, y + H + dy);
+        c.line(end + dx, y + H - CUT + dy, end - CUT + dx, y + H + dy);
     }
 }
 
