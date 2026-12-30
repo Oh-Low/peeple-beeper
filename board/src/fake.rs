@@ -1,5 +1,6 @@
 //! A board with parts that answer on their pins, as the real ones do, to test the drivers.
 
+use beeper::sound::Wave;
 use crate::*;
 use std::collections::{HashMap, VecDeque};
 
@@ -84,7 +85,7 @@ pub struct FakePort {
     pub gps: VecDeque<u8>,
     pub gps_on: bool,
     pub inputs: InputQueue,
-    pub buzzes: Vec<(u32, Option<u16>)>,
+    pub buzzes: Vec<(u32, Option<Wave>)>,
     pub cell: i32,
     pub store: Vec<u8>,
 }
@@ -312,9 +313,9 @@ impl Port for FakePort {
         out.fill(7);
     }
 
-    fn buzz(&mut self, hz: Option<u16>) {
+    fn buzz(&mut self, wave: Option<Wave>) {
         let now = self.now();
-        self.buzzes.push((now, hz));
+        self.buzzes.push((now, wave));
     }
 
     fn backlight(&mut self, _on: bool) {}

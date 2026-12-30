@@ -294,14 +294,15 @@ impl Bench {
         let wanted = (rate / 1000 * FRAME_MS * 5 / 2) as usize;
         let mut samples = vec![0i32; wanted.saturating_sub(waiting)];
         for (unit, phase) in self.field.units.iter().zip(&mut self.phases) {
-            let hz = unit.machine.sound.hz(now) as u32;
-            if hz == 0 {
-                *phase = 0;
-                continue;
-            }
-            for sample in &mut samples {
-                *phase = (*phase + hz) % rate;
-                *sample += if *phase < rate / 2 { LOUDNESS } else { -LOUDNESS };
+            for (i, sample) in (0..).zip(&mut samples) {
+                let Some(wave) = unit.machine.sound.wave(now + i * 1000 / rate) else {
+                    *phase = 0;
+                    continue;
+                };
+                *phase = (*phase + wave.hz as u32) % rate;
+                // Around 0 whatever the width is, so that a fade does not thump.
+                let (high, width) = (*phase * 1000 < rate * wave.width as u32, wave.width as i32);
+                *sample += LOUDNESS * (if high { 1000 - width } else { -width }) / 500;
             }
         }
         let samples: Vec<_> = samples.iter().map(|&s| s.clamp(-32767, 32767) as i16).collect();

@@ -4,6 +4,7 @@ use beeper::games::speed_lock::Step;
 use beeper::canvas::Edge;
 use beeper::gps::Offset;
 use beeper::hal::{Hal, Knob, Note, WallClock};
+use beeper::sound::Instrument;
 use beeper::ui::mail::State;
 use beeper::ui::stats::Stat;
 use beeper::ui::Screen;
@@ -324,8 +325,10 @@ fn a_ringtone_picked_by_name_still_loads() {
 /// songs take.
 fn with_12_beeple(saved: &[u8], songs: usize) -> Vec<u8> {
     const N: usize = beeper::mascots::COUNT;
-    // The last byte is the brightness.
-    let saved = &saved[..saved.len() - 1 - N * STATS_BYTES];
+    // After the stats are the brightness, and an instrument for each song and ring. There is at
+    // most one song.
+    let instruments = N + (songs > 1) as usize;
+    let saved = &saved[..saved.len() - instruments - 1 - N * STATS_BYTES];
     let rings = saved.len() - N * 36;
     let steps = rings - songs - 8 - 2 * 4 * N;
     assert_eq!(saved[steps - 1] as usize, N);
@@ -483,6 +486,35 @@ fn brightness_changes_as_the_knob_turns_and_is_kept() {
     let mut bench = bench.restart();
     bench.hands(0, "d");
     assert_eq!(shines(&bench), 3);
+}
+
+#[test]
+fn an_instrument_is_kept_with_the_song_and_rings() {
+    let mut bench = Bench::new(&[0, 75]);
+    bench.hands(1, TO_MUSIC);
+    // Two notes on the first beat. Then Back to the menu, up to the instrument, and on to Chords.
+    bench.hands(1, "pbddp");
+    bench.hands(1, "bbuuu");
+    assert!(bench.field.units[1].beeper.ui.is_on_instrument());
+    bench.hands(1, "ppppp");
+    let chords = |bench: &Bench| {
+        bench.field.units[1].beeper.ui.rings[0].instrument == Instrument::Chords
+    };
+    bench.hands(1, "bb");
+    assert!(chords(&bench));
+
+    let mut bench = bench.restart();
+    assert!(chords(&bench));
+    bench.hands(0, "ppp");
+    let mut heard: Vec<u16> = (0..300 / STEP_MS)
+        .map(|_| {
+            bench.run(STEP_MS);
+            bench.field.units[1].machine.sound.hz(bench.now)
+        })
+        .collect();
+    heard.sort();
+    heard.dedup();
+    assert_eq!(heard, [Note::Bb7.hz(), Note::D8.hz()]);
 }
 
 #[test]

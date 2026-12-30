@@ -4,6 +4,7 @@
 //! simulated hardware, the desktop bench, and each board.
 
 use crate::canvas::Canvas;
+use crate::sound::{Instrument, Sound};
 
 pub const FRAME_MAX: usize = 128;
 pub const STORAGE_BYTES: usize = 100 * 1024;
@@ -193,11 +194,11 @@ pub trait Hal {
     /// 0 stops the motor.
     fn vibe(&mut self, _ms: u16) {}
     /// 0 stops the sound.
-    fn tone(&mut self, _note: Note, _ms: u16) {}
-    /// Slide from one note to another over `slide_ms`, then hold it for the rest of `ms`.
-    fn glide(&mut self, _from: Note, to: Note, _slide_ms: u16, ms: u16) {
-        self.tone(to, ms);
+    fn tone(&mut self, note: Note, ms: u16) {
+        self.play(Sound::new(Instrument::Beep, [note], ms));
     }
+    /// In place of any other sound.
+    fn play(&mut self, _sound: Sound) {}
 
     fn gps_fix(&mut self) -> Option<Fix> {
         None

@@ -17,6 +17,7 @@ pub mod mascots;
 mod motion;
 pub mod radio;
 pub mod sketches;
+pub mod sound;
 mod store;
 pub mod ui;
 pub mod util;

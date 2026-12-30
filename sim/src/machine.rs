@@ -2,6 +2,7 @@
 
 use beeper::canvas::{Canvas, Edge};
 use beeper::hal::*;
+use beeper::sound;
 use std::collections::VecDeque;
 
 const KNOB_MAX: usize = 32;
@@ -11,21 +12,18 @@ const BACKS_MAX: u32 = 8;
 /// What the buzzer is playing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Sound {
-    from_hz: u16,
-    to_hz: u16,
-    slide_ms: u16,
     at: u32,
-    ms: u16,
+    sound: Option<sound::Sound>,
 }
 
 impl Sound {
     /// 0 when silent.
     pub fn hz(&self, now: u32) -> u16 {
-        let into = now.wrapping_sub(self.at);
-        if into >= self.ms as u32 {
-            return 0;
-        }
-        glide_hz(self.from_hz, self.to_hz, into, self.slide_ms)
+        self.wave(now).map_or(0, |wave| wave.hz)
+    }
+
+    pub fn wave(&self, now: u32) -> Option<sound::Wave> {
+        self.sound?.wave(now.wrapping_sub(self.at))
     }
 }
 
@@ -173,13 +171,8 @@ impl Hal for Machine {
         self.vibe = Some((self.now, ms));
     }
 
-    fn tone(&mut self, note: Note, ms: u16) {
-        self.glide(note, note, 0, ms);
-    }
-
-    fn glide(&mut self, from: Note, to: Note, slide_ms: u16, ms: u16) {
-        let slide_ms = slide_ms.min(ms);
-        self.sound = Sound { from_hz: from.hz(), to_hz: to.hz(), slide_ms, at: self.now, ms };
+    fn play(&mut self, sound: sound::Sound) {
+        self.sound = Sound { at: self.now, sound: Some(sound) };
     }
 
     fn gps_fix(&mut self) -> Option<Fix> {

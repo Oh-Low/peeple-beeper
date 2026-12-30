@@ -83,7 +83,7 @@ This has three results:
 | Battery | Percent, whether it is charging, and minutes until full |
 | Vibration | Runs for a number of milliseconds. Zero stops it |
 | Tone | Plays one of 21 named notes for a number of milliseconds. Zero stops it |
-| Glide | Slides from one note to another, then holds |
+| Sound | Plays a note, or a few in turn, with one of six instruments, and can slide into it. See Music |
 | Beep | A plain tone at B7 |
 | GPS position | Latitude and longitude, or no fix. The unit is one ten-thousandth of an arcminute, positive north and east |
 | GPS power | On or off |
@@ -544,7 +544,7 @@ A grid of 16 beats and 9 notes. It loops while it is edited.
 
 - Turning walks down each beat and on to the next one. Pressing adds or removes a note and moves to the next beat. An added note is played.
 - Back moves one beat left. From the first beat it moves to the side menu, and from there it closes the page.
-- One note sounds at a time. If a beat has several, the highest one plays.
+- One note sounds at a time. If a beat has several, the highest one plays, except with Chords.
 
 | Side menu | Values |
 |---|---|
@@ -553,7 +553,21 @@ A grid of 16 beats and 9 notes. It loops while it is edited.
 | Slide | Off, Short (70 ms), or Long (half the beat). Slides from the previous note |
 | BPM | 80 to 140 in tens |
 | Key | Cm, C, Am, G, D, Em, F, F Lydian |
+| Instrument | Beep, Pluck, Wobble, Trill, Zap, Chords |
 | Save, Load | Up to 16 songs with names of up to 15 characters |
+
+The buzzer has one pitch at a time, so an instrument is how the pitch and loudness move during a note. Each song has one.
+
+| Instrument | What a note does |
+|---|---|
+| Beep | Holds still |
+| Pluck | Fades, by half as much width of the wave every 60 ms. The Feather cannot do this, so there it is a beep that ends early |
+| Wobble | Goes 3.5% up and down, about 7 times a second |
+| Trill | Changes places with the next note up in the key every 45 ms. The top note uses the one below |
+| Zap | Falls from an octave above in 90 ms |
+| Chords | Plays all the notes of a beat in turn, from the lowest up, 28 ms each |
+
+A song from before there were instruments is a Beep. While paused, changing the instrument plays a sample of it.
 
 Saving under an existing name replaces that song. Saving a 17th drops the oldest. Changing the key keeps the pattern and changes its notes. The song maker opens with the last song that was open with the chosen mascot, saved or not. Changes are kept when the song maker is left, when Save or Load opens, or when a notice covers it. A change made after that is lost at power off.
 
@@ -566,7 +580,7 @@ Each mascot rings with the last song that was open in the song maker while it wa
 
 ## 13. What is saved
 
-Everything is stored as one block of at most 100 KB. The current format is version 22. The C firmware reads only up to version 17. A new firmware must read all versions from 1 to 22, filling in defaults for whatever an older version lacks.
+Everything is stored as one block of at most 100 KB. The current format is version 23. The C firmware reads only up to version 17. A new firmware must read all versions from 1 to 23, filling in defaults for whatever an older version lacks.
 
 A block is used only if every part of it is valid and nothing is left over. Otherwise the pager starts fresh. It is written only when its contents change.
 
@@ -596,6 +610,7 @@ Numbers have their lowest byte first. Text is stored as a length byte and then i
 | 20 | Today's counts in the same form | 21 |
 | 21 | For each mascot, friendship 2, in sixtieths of a point | 21 |
 | 22 | Brightness of the backlight, in percent | 22 |
+| 23 | The instrument of each saved song, then of the last song open with each mascot, as 0 to 5 in the order above | 23 |
 
 Outbox status is 0 for sending, 1 for sent, and 2 for failed. A message that was still being sent at power off loads as failed.
 
@@ -660,7 +675,7 @@ Each board has a separate small program that checks the wiring without the pager
 - **An art converter** turns PNG pictures into the screen's format. An editor extension previews them.
 - **An image packer** makes the file that is dragged onto a board to install the firmware.
 - **Automated tests** cover GPS, messages, pairing, relaying, locating, storage, screens, and the board drivers, on simulated parts.
-- **A side-by-side test** gives this firmware and the earlier C firmware the same random input and compares every screen, sound, and saved byte. It leaves out ringtones, the look of Fishing, its opening page, and its calmer fish, the look of the main menu, the Peeple menu, and Settings, the frame around the time, Starlina, Speed Lock, and the smaller pictures of the Beeple, which came later, and checks the song maker on its own.
+- **A side-by-side test** gives this firmware and the earlier C firmware the same random input and compares every screen, sound, and saved byte. It leaves out ringtones, the look of Fishing, its opening page, and its calmer fish, the look of the main menu, the Peeple menu, Settings, and the song maker, the frame around the time, Starlina, Speed Lock, and the smaller pictures of the Beeple, which came later, and checks the song maker on its own.
 - **3D cases** exist for several versions of the hardware.
 
 The tests run on simulated hardware. They do not cover the code that is particular to each chip.

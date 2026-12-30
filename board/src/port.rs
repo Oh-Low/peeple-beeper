@@ -1,5 +1,6 @@
 //! What each chip has to provide.
 
+use beeper::sound::Wave;
 use crate::{InputQueue, Sensors};
 
 /// Pins this side drives.
@@ -71,7 +72,8 @@ pub trait Port {
     fn inputs(&self) -> &InputQueue;
     fn random(&mut self, out: &mut [u8]);
     /// Plays a square wave until told otherwise. `None` is silence.
-    fn buzz(&mut self, hz: Option<u16>);
+    /// A board that cannot change the width leaves it at half, so nothing fades.
+    fn buzz(&mut self, wave: Option<Wave>);
     fn backlight(&mut self, on: bool);
     /// See `Hal::brightness`. A board that can only turn it on and off leaves this out.
     fn brightness(&mut self, _percent: u8) {}

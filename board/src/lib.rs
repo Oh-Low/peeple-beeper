@@ -26,7 +26,9 @@ pub use wire_test::wire_test;
 
 use battery::Gauge;
 use beeper::canvas::Canvas;
-use beeper::hal::{Accel, Battery, Fix, Hal, Heading, Knob, Note, Received, WallClock};
+use beeper::hal::{Accel, Battery, Fix, Hal, Heading, Knob, Received, WallClock};
+use beeper::sound::Sound;
+pub use beeper::sound::Wave;
 use beeper::util::elapsed;
 use beeper::Beeper;
 use lcd::Lcd;
@@ -145,12 +147,8 @@ impl<P: Port> Hal for Board<P> {
         self.m.vibe(ms);
     }
 
-    fn tone(&mut self, note: Note, ms: u16) {
-        self.m.glide(note, note, 0, ms);
-    }
-
-    fn glide(&mut self, from: Note, to: Note, slide_ms: u16, ms: u16) {
-        self.m.glide(from, to, slide_ms, ms);
+    fn play(&mut self, sound: Sound) {
+        self.m.play(sound);
     }
 
     fn gps_fix(&mut self) -> Option<Fix> {

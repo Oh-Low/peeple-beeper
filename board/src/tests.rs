@@ -1,7 +1,7 @@
 use crate::fake::FakePort;
 use crate::wire_test::WireTest;
 use crate::*;
-use beeper::hal::STORAGE_BYTES;
+use beeper::hal::{Note, STORAGE_BYTES};
 
 fn board() -> Board<FakePort> {
     Board::start(FakePort::new())
@@ -127,7 +127,7 @@ fn sounds_and_the_motor_stop_on_time_during_a_save() {
     b.vibe(60);
     assert!(b.save(&[9; 50_000]));
     let buzzes = &b.m.port.buzzes;
-    assert_eq!((buzzes[0].1, buzzes[1].1), (Some(Note::B7.hz()), None));
+    assert_eq!((buzzes[0].1.map(|w| w.hz), buzzes[1].1), (Some(Note::B7.hz()), None));
     assert!((60..110).contains(&(buzzes[1].0 - buzzes[0].0)), "{buzzes:?}");
     assert!(!b.m.motor_running());
 }

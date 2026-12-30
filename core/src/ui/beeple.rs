@@ -252,6 +252,15 @@ impl Ui {
         }
     }
 
+    /// The button of the song maker that the C version does not have.
+    pub fn is_on_instrument(&self) -> bool {
+        self.is_in_music() && self.music.picked() == Some(Pick::Instrument)
+    }
+
+    pub fn is_in_music(&self) -> bool {
+        self.screen == Screen::Beeple && self.music.open
+    }
+
     pub(super) fn tick_music(&mut self, hal: &mut dyn Hal) {
         match self.screen {
             Screen::Beeple if self.music.open => {

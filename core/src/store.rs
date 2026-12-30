@@ -8,6 +8,7 @@ use crate::hal::Fix;
 use crate::mascots;
 use crate::radio::frames::known_mascot;
 use crate::radio::locate::TimedFix;
+use crate::sound::Instrument;
 use crate::ui::chrome::Time;
 use crate::ui::clock::{LightMode, Stamp};
 use crate::ui::mail::{Received, Sent, State, KEPT_MAX};
@@ -17,7 +18,7 @@ use crate::ui::Ui;
 use crate::util::{Name, Text};
 
 const MAGIC: [u8; 4] = *b"PB01";
-const VERSION: u8 = 22;
+const VERSION: u8 = 23;
 /// How many Beeple there were before version 20, which keeps the number.
 const FIRST_BEEPLE: usize = 12;
 /// Stands for a time, a mascot, or a signal strength that is not known.
@@ -173,6 +174,8 @@ fn write_all(w: &mut Writer, link: &Link, ui: &Ui) {
     friendship.iter().for_each(|&n| w.u16(n));
 
     w.u8(ui.light.bright);
+
+    ui.songs.iter().chain(&ui.rings).for_each(|song| w.u8(song.instrument as u8));
 }
 
 // --- Reading ---
@@ -312,7 +315,8 @@ impl Reader<'_> {
         for beat in &mut beats {
             *beat = self.u16()?;
         }
-        Some(Song { name, bpm, key, slide, beats })
+        // The instruments come later.
+        Some(Song { name, bpm, key, slide, beats, ..Song::EMPTY })
     }
 }
 
@@ -445,6 +449,13 @@ fn read_all(bytes: &[u8], mut keep: Option<(&mut Link, &mut Ui)>) -> Option<()> 
     let bright = r.since(22, None, |r| r.u8().map(Some))?;
     if let Some((_, ui)) = &mut keep {
         ui.light.load_bright(bright);
+    }
+    for i in 0..n + beeple {
+        let instrument = r.since(23, 0, Reader::u8).map(Instrument::from_saved)?;
+        if let Some((_, ui)) = &mut keep {
+            let song = if i < n { &mut ui.songs[i] } else { &mut ui.rings[i - n] };
+            song.instrument = instrument;
+        }
     }
     r.left.is_empty().then_some(())
 }

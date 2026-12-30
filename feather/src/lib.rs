@@ -2,7 +2,7 @@
 //! numbers are from the nRF52840 product specification.
 #![no_std]
 
-use board::{In, InputQueue, Inputs, Line, Out, Port, Sensors, Switches};
+use board::{In, InputQueue, Inputs, Line, Out, Port, Sensors, Switches, Wave};
 use chip::{barrier, Block, Reg, Slot};
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
@@ -448,8 +448,8 @@ impl Port for Chip {
     }
 
     /// A timer flips the pin, with nothing for the program to do.
-    fn buzz(&mut self, hz: Option<u16>) {
-        let Some(hz) = hz else {
+    fn buzz(&mut self, wave: Option<Wave>) {
+        let Some(Wave { hz, .. }) = wave else {
             self.buzzing = None;
             TIMER.at(0x004).write(1);
             LINKS.at(0x508).write(1);

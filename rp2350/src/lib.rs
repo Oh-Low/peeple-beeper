@@ -5,7 +5,7 @@
 mod flash;
 mod usb;
 
-use board::{In, InputQueue, Inputs, Line, Out, Port, Ring, Sensors, Switches};
+use board::{In, InputQueue, Inputs, Line, Out, Port, Ring, Sensors, Switches, Wave};
 use chip::{Block, Slot};
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
@@ -563,18 +563,18 @@ impl Port for Chip {
         }
     }
 
-    fn buzz(&mut self, hz: Option<u16>) {
+    fn buzz(&mut self, wave: Option<Wave>) {
         const ON: u32 = 0x00;
-        let Some(hz) = hz else {
+        let Some(Wave { hz, width }) = wave else {
             self.buzzing = false;
             PIEZO_WAVE.at(ON).write(0);
             pins::PIEZO.drive(false);
             return;
         };
         let last = (WAVE_HZ / hz.max(1) as u32 - 1).clamp(40, 65535);
-        // While it sounds only the length changes. Stopping it would click.
+        // While it sounds only the length and the width change. Stopping it would click.
         PIEZO_WAVE.at(0x10).write(last);
-        PIEZO_WAVE.at(0x0C).write(last.div_ceil(2) << 16);
+        PIEZO_WAVE.at(0x0C).write(((last + 1) * width as u32 / 1000) << 16);
         if !self.buzzing {
             self.buzzing = true;
             PIEZO_WAVE.at(0x04).write(WAVE_DIVIDE << 4);

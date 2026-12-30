@@ -2,6 +2,7 @@
 
 use crate::canvas::{width, Canvas, Font};
 use crate::hal::{Hal, Note};
+use crate::sound::{Instrument, Sound};
 use crate::ui::chrome;
 use crate::util::{elapsed, reached, text, Name};
 
@@ -15,6 +16,8 @@ const BPM_STEP: u8 = 10;
 const REST_MS: u16 = 40;
 /// How long a note sounds when it is placed.
 const PLACE_MS: u16 = 120;
+/// Long enough to tell what the instrument does.
+const PLACE_LONG_MS: u16 = 300;
 const SHORT_SLIDE_MS: u16 = 70;
 
 /// The top row first.
@@ -42,13 +45,20 @@ pub struct Song {
     pub bpm: u8,
     pub key: u8,
     pub slide: u8,
+    pub instrument: Instrument,
     /// One for each beat. Bit 0 is the top row.
     pub beats: [u16; COLUMNS],
 }
 
 impl Song {
-    pub const EMPTY: Song =
-        Song { name: Name::EMPTY, bpm: BPM_MIN, key: 0, slide: 0, beats: [0; COLUMNS] };
+    pub const EMPTY: Song = Song {
+        name: Name::EMPTY,
+        bpm: BPM_MIN,
+        key: 0,
+        slide: 0,
+        instrument: Instrument::Beep,
+        beats: [0; COLUMNS],
+    };
 
     /// Puts anything out of range back to its first setting.
     fn checked(mut self) -> Song {
@@ -99,6 +109,12 @@ impl Songs {
     }
 }
 
+impl core::ops::DerefMut for Songs {
+    fn deref_mut(&mut self) -> &mut [Song] {
+        &mut self.rows[..self.len]
+    }
+}
+
 impl core::ops::Deref for Songs {
     type Target = [Song];
     fn deref(&self) -> &[Song] {
@@ -113,12 +129,15 @@ pub enum Pick {
     Slide,
     Tempo,
     Key,
+    Instrument,
     Save,
     Load,
 }
 
-static PICKS: [Pick; 7] =
-    [Pick::Play, Pick::Edit, Pick::Slide, Pick::Tempo, Pick::Key, Pick::Save, Pick::Load];
+static PICKS: [Pick; 8] = {
+    use Pick::*;
+    [Play, Edit, Slide, Tempo, Key, Instrument, Save, Load]
+};
 
 /// Plays the beats of a song.
 struct Player {
@@ -168,24 +187,48 @@ impl Player {
 
     fn play_beat(&mut self, hal: &mut dyn Hal) {
         // The buzzer plays one note at a time, so the highest wins.
-        let notes = self.song.beats[self.col];
-        match (0..ROWS).find(|row| notes & (1 << row) != 0) {
-            Some(row) => self.sound(hal, self.note(row), self.beat_ms() as u16),
+        match self.rows(self.col).next() {
+            Some(row) => self.sound(hal, row, self.beat_ms() as u16),
             None => self.quiet(hal),
         }
     }
 
-    fn sound(&mut self, hal: &mut dyn Hal, note: Note, ms: u16) {
+    /// The rows of a beat that have a note, the highest first.
+    fn rows(&self, col: usize) -> impl DoubleEndedIterator<Item = usize> {
+        let beat = self.song.beats[col];
+        (0..ROWS).filter(move |row| beat & (1 << row) != 0)
+    }
+
+    /// The note of a row, as the instrument plays it in that beat.
+    fn strike(&self, col: usize, row: usize, ms: u16) -> Sound {
+        let instrument = self.song.instrument;
+        match instrument {
+            // From the lowest up.
+            Instrument::Chords => {
+                Sound::new(instrument, self.rows(col).rev().map(|row| self.note(row)), ms)
+            }
+            Instrument::Trill => {
+                let next = if row == 0 { 1 } else { row - 1 };
+                Sound::new(instrument, [self.note(row), self.note(next)], ms)
+            }
+            _ => Sound::new(instrument, [self.note(row)], ms),
+        }
+    }
+
+    fn sound(&mut self, hal: &mut dyn Hal, row: usize, ms: u16) {
+        let note = self.note(row);
         let slide = match self.song.slide {
             1 => SHORT_SLIDE_MS,
             2 => ms / 2,
             _ => 0,
         };
-        match self.voice.filter(|&from| slide > 0 && from != note) {
-            Some(from) => hal.glide(from, note, slide, ms),
-            None if slide > 0 => hal.tone(note, ms),
-            None => hal.tone(note, ms - REST_MS),
-        }
+        let sound = self.strike(self.col, row, if slide > 0 { ms } else { ms - REST_MS });
+        // Several notes at once have nothing to slide from.
+        let slides = slide > 0 && self.song.instrument != Instrument::Chords;
+        hal.play(match self.voice.filter(|&from| slides && from != note) {
+            Some(from) => sound.sliding(from, slide),
+            None => sound,
+        });
         self.voice = Some(note);
     }
 
@@ -334,6 +377,14 @@ impl Music {
             Some(Pick::Edit) => self.picking = false,
             Some(Pick::Slide) => song.slide = (song.slide + 1) % SLIDES.len() as u8,
             Some(Pick::Key) => song.key = (song.key + 1) % KEYS.len() as u8,
+            Some(Pick::Instrument) => {
+                song.instrument = song.instrument.next();
+                // Otherwise the next beat lets it be heard.
+                if self.paused {
+                    let notes = [ROWS - 1, ROWS - 3, ROWS - 5].map(|row| player.note(row));
+                    hal.play(Sound::new(player.song.instrument, notes, PLACE_LONG_MS));
+                }
+            }
             Some(Pick::Tempo) => {
                 song.bpm = if song.bpm >= BPM_MAX { BPM_MIN } else { song.bpm + BPM_STEP };
                 if player.started {
@@ -346,7 +397,9 @@ impl Music {
                 let bit = 1 << self.row;
                 song.beats[self.col] ^= bit;
                 if song.beats[self.col] & bit != 0 {
-                    hal.tone(player.note(self.row), PLACE_MS);
+                    let beep = song.instrument == Instrument::Beep;
+                    let ms = if beep { PLACE_MS } else { PLACE_LONG_MS };
+                    hal.play(player.strike(self.col, self.row, ms));
                 }
                 self.col = (self.col + 1) % COLUMNS;
             }
@@ -380,8 +433,9 @@ impl Music {
         let slide = text!("Sld: {}", SLIDES[song.slide as usize]);
         button(2, 22, slide.as_bytes(), Pick::Slide);
         button(2, 30, text!("BPM: {}", song.bpm).as_bytes(), Pick::Tempo);
-        button(2, 46, b"Save", Pick::Save);
-        button(2, 54, b"Load", Pick::Load);
+        button(2, 46, song.instrument.label().as_bytes(), Pick::Instrument);
+        button(2, 54, b"Save", Pick::Save);
+        button(22, 54, b"Load", Pick::Load);
 
         let key = KEYS[song.key as usize].0;
         c.small(2, 38, "Key:");

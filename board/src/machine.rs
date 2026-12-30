@@ -2,16 +2,9 @@
 
 use crate::port::{In, Out, Port};
 use beeper::gps::Nmea;
-use beeper::hal::{glide_hz, Fix, Note, WallClock};
+use beeper::hal::{Fix, WallClock};
+use beeper::sound::{Sound, Wave};
 use beeper::util::elapsed;
-
-struct Sound {
-    from_hz: u16,
-    to_hz: u16,
-    slide_ms: u16,
-    at: u32,
-    ms: u16,
-}
 
 pub(crate) struct Gps {
     on: bool,
@@ -26,8 +19,9 @@ pub(crate) struct Gps {
 pub struct Machine<P> {
     pub(crate) port: P,
     pub(crate) gps: Gps,
-    sound: Option<Sound>,
-    playing: Option<u16>,
+    /// And when it started.
+    sound: Option<(u32, Sound)>,
+    playing: Option<Wave>,
     vibe: Option<(u32, u16)>,
 }
 
@@ -65,16 +59,13 @@ impl<P: Port> Machine<P> {
         }
 
         let now = self.now();
-        let hz = self.sound.as_ref().and_then(|s| {
-            let into = elapsed(now, s.at);
-            (into < s.ms as u32).then(|| glide_hz(s.from_hz, s.to_hz, into, s.slide_ms))
-        });
-        if hz.is_none() {
+        let wave = self.sound.as_ref().and_then(|(at, sound)| sound.wave(elapsed(now, *at)));
+        if wave.is_none() {
             self.sound = None;
         }
-        if hz != self.playing {
-            self.playing = hz;
-            self.port.buzz(hz);
+        if wave != self.playing {
+            self.playing = wave;
+            self.port.buzz(wave);
         }
         if self.vibe.is_some_and(|(at, ms)| elapsed(now, at) >= ms as u32) {
             self.vibe = None;
@@ -82,10 +73,8 @@ impl<P: Port> Machine<P> {
         }
     }
 
-    pub fn glide(&mut self, from: Note, to: Note, slide_ms: u16, ms: u16) {
-        let slide_ms = slide_ms.min(ms);
-        let at = self.now();
-        self.sound = Some(Sound { from_hz: from.hz(), to_hz: to.hz(), slide_ms, at, ms });
+    pub fn play(&mut self, sound: Sound) {
+        self.sound = Some((self.now(), sound));
         self.service();
     }
 

@@ -9,7 +9,8 @@
 //!
 //! The main menu and the Peeple menu have a new look, so their pictures are not compared.
 //! The Stats tab has real numbers now, so it is not compared either. Settings has a row for
-//! brightness, so its picture is not compared, and the knob goes straight past that row.
+//! brightness, so its picture is not compared, and the knob goes straight past that row. The song maker
+//! has a button for the instrument, and is treated the same way.
 //!
 //! The time at the top right of other pages has a new frame, so that corner is left out, or the
 //! whole top while a page slides.
@@ -60,8 +61,10 @@ const C_COUNT: usize = 12;
 pub fn as_c(saved: &[u8]) -> Vec<u8> {
     let mut out = saved.to_vec();
     if out.get(4).is_some_and(|&version| version > C_VERSION) {
-        // The last byte is the brightness.
-        out.truncate(out.len() - RINGS_BYTES - STATS_BYTES - 1);
+        // The number of songs comes after the steps and 8 bytes of when they were taken.
+        let songs = out[steps_at(&out) + 1 + 2 * 4 * COUNT + 8] as usize;
+        // After the stats are the brightness, and the instrument of each song and ring.
+        out.truncate(out.len() - RINGS_BYTES - STATS_BYTES - 1 - songs - COUNT);
         out[4] = C_VERSION;
         // The number of Beeple, then two sets of steps.
         let at = steps_at(&out);
@@ -247,6 +250,7 @@ impl Pair {
         matches!(self.screen(i), Screen::Menu | Screen::Peeple | Screen::Settings)
             || self.field.units[i].beeper.ui.is_on_stats()
             || self.field.units[i].beeper.ui.is_fishing()
+            || self.field.units[i].beeper.ui.is_in_music()
     }
 
     /// Whether the right half has a picture of a Beeple.
@@ -285,7 +289,8 @@ impl Pair {
             self.field.units[i].beeper.ui.fishing.temper = &beeper::games::pond::WILD;
             let was_fishing = self.field.units[i].beeper.ui.is_fishing();
             self.field.tick(i, self.now, self.clock);
-            if self.field.units[i].beeper.ui.is_on_brightness() {
+            let ui = &self.field.units[i].beeper.ui;
+            if ui.is_on_brightness() || ui.is_on_instrument() {
                 self.field.units[i].machine.push_knob(self.way[i]);
                 self.field.tick(i, self.now, self.clock);
             }
