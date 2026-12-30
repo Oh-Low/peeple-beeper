@@ -8,7 +8,7 @@ As of 2026-12-28, one board has been built by hand.
 
 - The C version's wire test ran on 2026-12-20 and 21. The glass, backlight, motor, controls, accelerometer, and GPS worked, the GPS after its joints were resoldered. The magnetometer was replaced, and the radio needed a wire patch for the footprint fault below. All parts were reported working after that.
 - The C version's pager image was flashed on 2026-12-21. Whether it boots has not been recorded.
-- No Rust image has been run on the board. Start with `make flash-rp2350-wire-test`.
+- The Rust pager image was flashed on 2026-12-30 and runs. The checks below have not been gone through one by one.
 
 ## Do not order this layout yet
 
@@ -77,7 +77,7 @@ Spare pins: GPIO23–25, GPIO28, GPIO29.
 
 ## First boot checks
 
-None of these has been confirmed with the pager image.
+The Rust pager image starts. The rest has not been confirmed one by one.
 
 - [ ] It boots to the menu. Backlight on with a blank glass points at the clock switch.
 - [ ] The encoder turns the right way. It uses the Feather's rotation table; swap A and B if it is reversed.

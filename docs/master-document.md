@@ -670,6 +670,6 @@ The tests run on simulated hardware. They do not cover the code that is particul
 
 **Not confirmed on real hardware**
 
-- Any of the Rust firmware. It has not been run on either board.
+- Most of the Rust firmware. It starts and runs on the RP2350 board, but its parts have not been checked one by one. It has not been run on the Feather.
 - Which way the tilt sensor faces on either board. Until this is checked, Fishing may steer the wrong way, UPSIDE DOWN in Speed Lock may count the wrong way up, KNOCK KNOCK may not work, and the screen may turn upside down or at the wrong time.
 - The time-to-full estimate on the RP2350 board. It still uses the Feather's smaller battery and slower charger.
