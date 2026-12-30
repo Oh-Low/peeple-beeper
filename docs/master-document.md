@@ -89,7 +89,7 @@ This has three results:
 | GPS power | On or off |
 | Heading | Tilt in degrees, whether the pager is still, whether the motor is running, and degrees clockwise from north |
 | Acceleration | Three axes in thousandths of a g, and whether the motor is running |
-| Backlight | On or off |
+| Backlight | On or off, and how bright, from 10 to 100 percent. A machine that cannot dim it ignores the second |
 
 The motor disturbs the sensors, so both sensor services report when it runs and the product layer ignores them then.
 
@@ -428,6 +428,7 @@ A message that arrives during the send screen, a tracking notice, or while readi
 | TIME ZONE | GMT−12 to GMT+14, whole hours |
 | DARK MODE | on, off. Inverts the whole screen |
 | BACKLIGHT | off, 30s, 1m, 5m, on |
+| BRIGHTNESS | 10% to 100% in steps of 10%, as it looks to the eye. 50% at first. It changes as the knob turns. The Feather cannot dim its backlight, so there it does nothing |
 | VIBE TEST | Buzzes on and off every quarter second until you leave |
 | BEEP TEST | Plays a steady tone until you leave |
 
@@ -565,7 +566,7 @@ Each mascot rings with the last song that was open in the song maker while it wa
 
 ## 13. What is saved
 
-Everything is stored as one block of at most 100 KB. The current format is version 21. The C firmware reads only up to version 17. A new firmware must read all versions from 1 to 21, filling in defaults for whatever an older version lacks.
+Everything is stored as one block of at most 100 KB. The current format is version 22. The C firmware reads only up to version 17. A new firmware must read all versions from 1 to 22, filling in defaults for whatever an older version lacks.
 
 A block is used only if every part of it is valid and nothing is left over. Otherwise the pager starts fresh. It is written only when its contents change.
 
@@ -594,6 +595,7 @@ Numbers have their lowest byte first. Text is stored as a length byte and then i
 | 19 | For each mascot, all-time counts, 4 each: beeps sent, minutes outside, people tracked, messages cleared, seconds taken to clear them, fish, carrots | 21 |
 | 20 | Today's counts in the same form | 21 |
 | 21 | For each mascot, friendship 2, in sixtieths of a point | 21 |
+| 22 | Brightness of the backlight, in percent | 22 |
 
 Outbox status is 0 for sending, 1 for sent, and 2 for failed. A message that was still being sent at power off loads as failed.
 
@@ -658,7 +660,7 @@ Each board has a separate small program that checks the wiring without the pager
 - **An art converter** turns PNG pictures into the screen's format. An editor extension previews them.
 - **An image packer** makes the file that is dragged onto a board to install the firmware.
 - **Automated tests** cover GPS, messages, pairing, relaying, locating, storage, screens, and the board drivers, on simulated parts.
-- **A side-by-side test** gives this firmware and the earlier C firmware the same random input and compares every screen, sound, and saved byte. It leaves out ringtones, the look of Fishing, its opening page, and its calmer fish, the look of the main menu and the Peeple menu, the frame around the time, Starlina, Speed Lock, and the smaller pictures of the Beeple, which came later, and checks the song maker on its own.
+- **A side-by-side test** gives this firmware and the earlier C firmware the same random input and compares every screen, sound, and saved byte. It leaves out ringtones, the look of Fishing, its opening page, and its calmer fish, the look of the main menu, the Peeple menu, and Settings, the frame around the time, Starlina, Speed Lock, and the smaller pictures of the Beeple, which came later, and checks the song maker on its own.
 - **3D cases** exist for several versions of the hardware.
 
 The tests run on simulated hardware. They do not cover the code that is particular to each chip.

@@ -324,7 +324,8 @@ fn a_ringtone_picked_by_name_still_loads() {
 /// songs take.
 fn with_12_beeple(saved: &[u8], songs: usize) -> Vec<u8> {
     const N: usize = beeper::mascots::COUNT;
-    let saved = &saved[..saved.len() - N * STATS_BYTES];
+    // The last byte is the brightness.
+    let saved = &saved[..saved.len() - 1 - N * STATS_BYTES];
     let rings = saved.len() - N * 36;
     let steps = rings - songs - 8 - 2 * 4 * N;
     assert_eq!(saved[steps - 1] as usize, N);
@@ -457,6 +458,31 @@ fn carrots_and_flights_are_counted() {
         }
     }
     assert!(friendship(&bench, 0) >= 24);
+}
+
+#[test]
+fn brightness_changes_as_the_knob_turns_and_is_kept() {
+    let mut bench = Bench::new(&[0]);
+    let shines = |bench: &Bench| bench.field.units[0].machine.brightness;
+    // Settings, then up from NAME past the end.
+    bench.hands(0, "uuuuuuuu");
+    while bench.screen(0) != Screen::Settings {
+        bench.hands(0, "bdp");
+    }
+    while !bench.field.units[0].beeper.ui.is_on_brightness() {
+        bench.hands(0, "d");
+    }
+    assert_eq!(shines(&bench), 50);
+    bench.hands(0, "pd");
+    assert_eq!(shines(&bench), 60);
+    bench.hands(0, "dddddddd");
+    assert_eq!(shines(&bench), 100);
+    bench.hands(0, "uuuuuuuuuuuu");
+    assert_eq!(shines(&bench), 10);
+    bench.hands(0, "ddp");
+    let mut bench = bench.restart();
+    bench.hands(0, "d");
+    assert_eq!(shines(&bench), 30);
 }
 
 #[test]

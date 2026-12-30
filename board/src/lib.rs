@@ -172,4 +172,8 @@ impl<P: Port> Hal for Board<P> {
     fn backlight(&mut self, on: bool) {
         self.m.port.backlight(on);
     }
+
+    fn brightness(&mut self, percent: u8) {
+        self.m.port.brightness(percent);
+    }
 }

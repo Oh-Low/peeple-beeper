@@ -17,7 +17,7 @@ use crate::ui::Ui;
 use crate::util::{Name, Text};
 
 const MAGIC: [u8; 4] = *b"PB01";
-const VERSION: u8 = 21;
+const VERSION: u8 = 22;
 /// How many Beeple there were before version 20, which keeps the number.
 const FIRST_BEEPLE: usize = 12;
 /// Stands for a time, a mascot, or a signal strength that is not known.
@@ -171,6 +171,8 @@ fn write_all(w: &mut Writer, link: &Link, ui: &Ui) {
     let Tallies { ever, today, friendship } = &ui.stats.saved;
     ever.iter().chain(today).flatten().for_each(|&n| w.u32(n));
     friendship.iter().for_each(|&n| w.u16(n));
+
+    w.u8(ui.light.bright);
 }
 
 // --- Reading ---
@@ -439,6 +441,10 @@ fn read_all(bytes: &[u8], mut keep: Option<(&mut Link, &mut Ui)>) -> Option<()> 
     })?;
     if let Some((_, ui)) = &mut keep {
         ui.stats.load(&tallies);
+    }
+    let bright = r.since(22, None, |r| r.u8().map(Some))?;
+    if let Some((_, ui)) = &mut keep {
+        ui.light.load_bright(bright);
     }
     r.left.is_empty().then_some(())
 }

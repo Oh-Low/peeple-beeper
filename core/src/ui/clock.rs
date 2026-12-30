@@ -102,20 +102,39 @@ impl LightMode {
     }
 }
 
+/// In percent.
+const BRIGHT_STEP: u8 = 10;
+const BRIGHT_AT_FIRST: u8 = 50;
+
 pub struct Light {
     pub mode: LightMode,
+    /// In percent, as it looks. Never 0, since `mode` has an off.
+    pub bright: u8,
     /// Lit until some time after this.
     lit: Option<u32>,
 }
 
 impl Light {
     pub const fn new() -> Self {
-        Light { mode: LightMode::On, lit: None }
+        Light { mode: LightMode::On, bright: BRIGHT_AT_FIRST, lit: None }
+    }
+
+    /// Stops at both ends.
+    pub fn turn_bright(&mut self, dir: i32) {
+        let step = BRIGHT_STEP as i32;
+        self.bright = (self.bright as i32 + dir * step).clamp(step, 100) as u8;
+    }
+
+    /// Anything but a step of the setting is as it was at first.
+    pub fn load_bright(&mut self, saved: Option<u8>) {
+        let known = saved.filter(|n| (BRIGHT_STEP..=100).contains(n) && n.is_multiple_of(BRIGHT_STEP));
+        self.bright = known.unwrap_or(BRIGHT_AT_FIRST);
     }
 
     /// The pager was touched, or something arrived.
     pub fn wake(&mut self, hal: &mut dyn Hal) {
         self.lit = self.mode.window_ms().map(|_| hal.now());
+        hal.brightness(self.bright);
         hal.backlight(self.mode != LightMode::Off);
     }
 

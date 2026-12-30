@@ -48,6 +48,7 @@ pub struct Machine {
     pub fix: Option<Fix>,
     pub gps_on: bool,
     pub lit: bool,
+    pub brightness: u8,
     pub tilt_deg: i32,
     pub still: bool,
     pub heading_deg: i32,
@@ -76,6 +77,7 @@ impl Machine {
             fix: None,
             gps_on: true,
             lit: false,
+            brightness: 0,
             tilt_deg: 0,
             still: true,
             heading_deg: 0,
@@ -216,5 +218,9 @@ impl Hal for Machine {
 
     fn backlight(&mut self, on: bool) {
         self.lit = on;
+    }
+
+    fn brightness(&mut self, percent: u8) {
+        self.brightness = percent;
     }
 }

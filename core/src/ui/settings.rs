@@ -15,13 +15,14 @@ const STATUS: usize = 3;
 const ZONE: usize = 4;
 const DARK: usize = 5;
 const LIGHT: usize = 6;
-const VIBE: usize = 7;
-const BEEP: usize = 8;
-pub const ROWS: usize = 9;
+const BRIGHT: usize = 7;
+const VIBE: usize = 8;
+const BEEP: usize = 9;
+pub const ROWS: usize = 10;
 
 static LABELS: [&str; ROWS] = [
-    "BACK", "NAME", "TRACKING", "CLOCK BAT", "TIME ZONE", "DARK MODE", "BACKLIGHT", "VIBE TEST",
-    "BEEP TEST",
+    "BACK", "NAME", "TRACKING", "CLOCK BAT", "TIME ZONE", "DARK MODE", "BACKLIGHT",
+    "BRIGHTNESS", "VIBE TEST", "BEEP TEST",
 ];
 
 const RULE_X: i32 = 63;
@@ -69,6 +70,11 @@ impl Ui {
         self.settings.release();
     }
 
+    /// The one row that the C version does not have.
+    pub fn is_on_brightness(&self) -> bool {
+        self.screen == Screen::Settings && self.sel == BRIGHT
+    }
+
     pub(super) fn back_settings(&mut self, hal: &mut dyn Hal) {
         if self.settings.editing {
             self.settings.release();
@@ -81,10 +87,10 @@ impl Ui {
     /// Returns false when the knob is choosing a row.
     pub(super) fn turn_setting(&mut self, dir: i32) -> bool {
         if self.settings.editing {
-            if self.sel == ZONE {
-                self.zone = (self.zone + dir as i8).clamp(-12, 14);
-            } else {
-                self.light.mode = self.light.mode.turned(dir);
+            match self.sel {
+                ZONE => self.zone = (self.zone + dir as i8).clamp(-12, 14),
+                BRIGHT => self.light.turn_bright(dir),
+                _ => self.light.mode = self.light.mode.turned(dir),
             }
         }
         self.settings.editing
@@ -106,7 +112,7 @@ impl Ui {
             TRACKING => link.locate.open = !link.locate.open,
             STATUS => self.show_status = !self.show_status,
             DARK => self.dark = !self.dark,
-            ZONE | LIGHT => self.settings.editing = !self.settings.editing,
+            ZONE | LIGHT | BRIGHT => self.settings.editing = !self.settings.editing,
             VIBE => self.settings.vibe_since = Some(hal.now()),
             _ => self.settings.beeping = true,
         }
@@ -133,6 +139,7 @@ impl Ui {
             ZONE => text!("GMT{:+}", self.zone),
             DARK => on(self.dark),
             LIGHT => text!("{}", self.light.mode.label()),
+            BRIGHT => text!("{}%", self.light.bright),
             VIBE => on(self.settings.vibe_since.is_some()),
             BEEP => on(self.settings.beeping),
             _ => Text::EMPTY,
@@ -150,6 +157,8 @@ impl Ui {
         let first = (*first).min(ROWS - visible);
         let right = c.width() - 4;
 
+        // Close enough that every row fits when four values are under their labels.
+        let next_row = if tall { 9 } else { 10 };
         let mut y = 12;
         for row in (first..ROWS).take(visible) {
             c.small(4, y, LABELS[row]);
@@ -164,7 +173,7 @@ impl Ui {
             } else if row == self.sel {
                 invert_cut(c, 1, y - 1, if tall && !under { right - 2 - w } else { 61 }, 8);
             }
-            y = value_y + 10;
+            y = value_y + if under { 8 } else { next_row };
         }
         if !tall {
             c.vline(RULE_X, HEADER_H, c.height() - HEADER_H);

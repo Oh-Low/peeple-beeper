@@ -23,6 +23,8 @@ mod regs {
     pub const ADC: Block = unsafe { Block::new(0x400A_0000) };
     /// Slice 5 of the PWM.
     pub const PIEZO_WAVE: Block = unsafe { Block::new(0x400A_8000 + 5 * 0x14) };
+    /// Slice 3.
+    pub const LIGHT_WAVE: Block = unsafe { Block::new(0x400A_8000 + 3 * 0x14) };
     pub const RANDOM: Block = unsafe { Block::new(0x400F_0000) };
     pub const PINS: Block = unsafe { Block::new(0xD000_0000) };
 }
@@ -36,6 +38,9 @@ const HZ: u32 = 150_000_000;
 const WAVE_HZ: u32 = HZ / WAVE_DIVIDE;
 const WAVE_DIVIDE: u32 = 10;
 const TICK: u32 = HZ / 1000;
+
+/// Of the backlight. Pulses a second. Too many to see or to hear.
+const LIGHT_HZ: u32 = 25_000;
 
 /// A pin, by its GPIO number. See docs/rp2350-connections.md.
 #[derive(Clone, Copy)]
@@ -205,11 +210,11 @@ pub fn fault() -> ! {
     chip::without_interrupts(|| {
         // SAFETY: with interrupts off, and nothing to go back to, nobody else is using it.
         let usb = unsafe { USB.get() };
-        pins::BACKLIGHT.hold(true);
         let mut lit = false;
         loop {
             lit = !lit;
-            pins::BACKLIGHT.put(lit);
+            // Takes the pin back from the pulses.
+            pins::BACKLIGHT.drive(lit);
             for _ in 0..LOOKS {
                 chip::spin(BLINK / LOOKS);
                 if usb.poll() {
@@ -257,6 +262,8 @@ macro_rules! program {
 
 pub struct Chip {
     buzzing: bool,
+    /// How bright the backlight looks, in percent.
+    bright: u32,
     adc_ok: bool,
     /// Random bytes made and not yet used.
     random: [u8; 24],
@@ -284,6 +291,8 @@ impl Chip {
         ADC.at(0).write(1);
         let mut chip = Chip {
             buzzing: false,
+            // Until the pager says otherwise, and for the wire test.
+            bright: 50,
             adc_ok: ADC.at(0).wait_for(ADC_DONE),
             random: [0; 24],
             random_left: 0,
@@ -292,6 +301,7 @@ impl Chip {
             flash: unsafe { flash::Rom::find() },
         };
         chip.set(Out::Motor, false);
+        chip.backlight(true);
         chip
     }
 
@@ -575,7 +585,22 @@ impl Port for Chip {
     }
 
     fn backlight(&mut self, on: bool) {
-        pins::BACKLIGHT.drive(on);
+        const PULSE: u32 = WAVE_HZ / LIGHT_HZ;
+        if !on {
+            pins::BACKLIGHT.drive(false);
+            LIGHT_WAVE.at(0x00).write(0);
+            return;
+        }
+        LIGHT_WAVE.at(0x04).write(WAVE_DIVIDE << 4);
+        LIGHT_WAVE.at(0x10).write(PULSE - 1);
+        // To the eye, a quarter of the light is about half as bright.
+        LIGHT_WAVE.at(0x0C).write(PULSE * self.bright * self.bright / 10_000);
+        LIGHT_WAVE.at(0x00).write(1);
+        pins::BACKLIGHT.set_up(PAD_READ | PAD_4_MA, USE_WAVE);
+    }
+
+    fn brightness(&mut self, percent: u8) {
+        self.bright = percent.min(100) as u32;
     }
 
     /// The pin gets half the battery.

@@ -73,6 +73,8 @@ pub trait Port {
     /// Plays a square wave until told otherwise. `None` is silence.
     fn buzz(&mut self, hz: Option<u16>);
     fn backlight(&mut self, on: bool);
+    /// See `Hal::brightness`. A board that can only turn it on and off leaves this out.
+    fn brightness(&mut self, _percent: u8) {}
 
     /// The battery, in thousandths of a volt.
     fn cell_mv(&mut self) -> Option<i32>;

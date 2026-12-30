@@ -8,7 +8,8 @@
 //! first 3 games, since the next one would differ.
 //!
 //! The main menu and the Peeple menu have a new look, so their pictures are not compared.
-//! The Stats tab has real numbers now, so it is not compared either.
+//! The Stats tab has real numbers now, so it is not compared either. Settings has a row for
+//! brightness, so its picture is not compared, and the knob goes straight past that row.
 //!
 //! The time at the top right of other pages has a new frame, so that corner is left out, or the
 //! whole top while a page slides.
@@ -59,7 +60,8 @@ const C_COUNT: usize = 12;
 pub fn as_c(saved: &[u8]) -> Vec<u8> {
     let mut out = saved.to_vec();
     if out.get(4).is_some_and(|&version| version > C_VERSION) {
-        out.truncate(out.len() - RINGS_BYTES - STATS_BYTES);
+        // The last byte is the brightness.
+        out.truncate(out.len() - RINGS_BYTES - STATS_BYTES - 1);
         out[4] = C_VERSION;
         // The number of Beeple, then two sets of steps.
         let at = steps_at(&out);
@@ -99,6 +101,8 @@ pub struct Pair {
     /// Whether the knob was turned since the last tick, and until when that can be sliding.
     turned: Vec<bool>,
     sliding: Vec<u32>,
+    /// The last way the knob was turned.
+    way: Vec<Knob>,
     /// Until when a menu with the new look may be on the screen, or sliding off it.
     restyled: Vec<u32>,
     /// Until when a page with the time on it may be sliding.
@@ -127,6 +131,7 @@ impl Pair {
             garbled: vec![0; n],
             turned: vec![false; n],
             sliding: vec![0; n],
+            way: vec![Knob::Clockwise; n],
             restyled: vec![0; n],
             top_slides: vec![0; n],
             music: false,
@@ -186,7 +191,10 @@ impl Pair {
         match event {
             // It could be on its way to Music.
             Knob::Press if !self.music && on_beeple && (moving || self.is_on_music(i)) => return,
-            Knob::Clockwise | Knob::CounterClockwise => self.turned[i] = true,
+            Knob::Clockwise | Knob::CounterClockwise => {
+                self.turned[i] = true;
+                self.way[i] = event;
+            }
             _ => {}
         }
         self.log.push(format!("{i} {event:?}"));
@@ -236,7 +244,7 @@ impl Pair {
     }
 
     fn is_restyled(&self, i: usize) -> bool {
-        matches!(self.screen(i), Screen::Menu | Screen::Peeple)
+        matches!(self.screen(i), Screen::Menu | Screen::Peeple | Screen::Settings)
             || self.field.units[i].beeper.ui.is_on_stats()
             || self.field.units[i].beeper.ui.is_fishing()
     }
@@ -277,6 +285,10 @@ impl Pair {
             self.field.units[i].beeper.ui.fishing.temper = &beeper::games::pond::WILD;
             let was_fishing = self.field.units[i].beeper.ui.is_fishing();
             self.field.tick(i, self.now, self.clock);
+            if self.field.units[i].beeper.ui.is_on_brightness() {
+                self.field.units[i].machine.push_knob(self.way[i]);
+                self.field.tick(i, self.now, self.clock);
+            }
             // The C version has no opening page for Fishing, so go straight past it.
             if self.field.units[i].beeper.ui.is_on_fishing_title() {
                 let machine = &mut self.field.units[i].machine;

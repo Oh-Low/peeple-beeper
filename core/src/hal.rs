@@ -210,6 +210,9 @@ pub trait Hal {
         None
     }
     fn backlight(&mut self, _on: bool) {}
+    /// How bright it looks when it is on, up to 100. Takes effect the next time it is turned on,
+    /// which can be while it is on.
+    fn brightness(&mut self, _percent: u8) {}
 }
 
 /// 0 up to but not including `n`.
