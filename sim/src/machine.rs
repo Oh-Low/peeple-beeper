@@ -1,6 +1,6 @@
 //! One pager's hardware, in memory.
 
-use beeper::canvas::Canvas;
+use beeper::canvas::{Canvas, Edge};
 use beeper::hal::*;
 use std::collections::VecDeque;
 
@@ -53,6 +53,8 @@ pub struct Machine {
     pub heading_deg: i32,
     /// Takes the place of lying flat, or of walking.
     pub accel: Option<(i16, i16, i16)>,
+    /// The edge that is up, or `None` when lying flat.
+    pub up: Option<Edge>,
 }
 
 impl Machine {
@@ -78,6 +80,7 @@ impl Machine {
             still: true,
             heading_deg: 0,
             accel: None,
+            up: None,
         }
     }
 
@@ -201,7 +204,13 @@ impl Hal for Machine {
             0..=119 => 1500,
             _ => 900,
         };
-        let (x, y, z) = self.accel.unwrap_or((0, 0, z));
+        let held = match self.up {
+            None => (0, 0, z),
+            Some(Edge::Top) => (0, z, 0),
+            Some(Edge::Left) => (-z, 0, 0),
+            Some(Edge::Right) => (z, 0, 0),
+        };
+        let (x, y, z) = self.accel.unwrap_or(held);
         Some(Accel { x, y, z, motor: self.motor_running() })
     }
 

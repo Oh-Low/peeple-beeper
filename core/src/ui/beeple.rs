@@ -1,9 +1,9 @@
 //! The Beeple page: pick a mascot, see its stats, and play games with it.
 
-use super::chrome::{self, mark, Time};
+use super::chrome::{self, mark, Rows, Time};
 use super::editor::Pressed;
 use super::{menus, Go, Screen, Ui};
-use crate::canvas::{width, wrap, Canvas, Font, Pane, HEIGHT, WIDTH};
+use crate::canvas::{width, wrap, Canvas, Font, Pane, WIDTH};
 use crate::games::music::Pick;
 use crate::hal::Hal;
 use crate::mascots;
@@ -233,12 +233,12 @@ impl Ui {
     }
 
     pub(super) fn draw_songs(&self, c: &mut Canvas, time: Time) {
-        chrome::page(c, "Pick song!", time);
+        let top = chrome::page(c, "Pick song!", time);
         if self.songs.is_empty() {
-            c.small(2, chrome::LIST_Y, "no songs");
+            c.small(2, top, "no songs");
         }
-        chrome::list(c, self.songs.len(), self.sel, chrome::LIST_ROWS, |c, i, y| {
-            c.small(2, y, self.songs[i].name)
+        chrome::list(c, Rows::below(c, top, 1), self.songs.len(), self.sel, |c, i, y| {
+            c.small_clipped(2, y, self.songs[i].name, c.width() - 4)
         });
     }
 
@@ -253,6 +253,12 @@ impl Ui {
     }
 
     // --- Drawing ---
+
+    /// Games are always drawn wide.
+    pub(super) fn is_in_game(&self) -> bool {
+        self.screen == Screen::Beeple
+            && (self.music.open || self.fishing.playing() || self.farming.playing())
+    }
 
     pub(super) fn draw_beeple(&self, c: &mut Canvas, time: Time, now: u32) {
         if self.music.open {
@@ -270,11 +276,12 @@ impl Ui {
         let turn = page.turning(now);
         let slide = |c: &mut Canvas, x, y, draw: &dyn Fn(&mut Canvas, bool)| {
             let Some(turn) = turn else { return draw(c, true) };
-            let (mut from, mut to) = (Canvas::new(), Canvas::new());
+            let (mut from, mut to) = (Canvas::with_up(c.up()), Canvas::with_up(c.up()));
             draw(&mut from, false);
             draw(&mut to, true);
             let shift = elapsed(now, turn.at) as i32 * HALF / super::SLIDE_MS as i32;
-            let pane = Pane { x, y, w: HALF, h: HEIGHT - y };
+            // Down to the end of the half that `y` is in.
+            let pane = Pane { x, y, w: HALF, h: HALF - y % HALF };
             c.slide_pane(&pane, &from, &to, shift * turn.dir);
         };
         // Only the part that is changing slides. `new` is which of the two to draw.
@@ -284,7 +291,8 @@ impl Ui {
         };
 
         if page.inside && tab == Tab::Select {
-            slide(c, HALF, 0, &|c, new| menus::draw_mascot(c, before(new, self.mascot)));
+            let (x, y) = chrome::picture_half(c);
+            slide(c, x, y, &|c, new| menus::draw_mascot(c, before(new, self.mascot)));
         } else {
             menus::draw_mascot(c, self.mascot);
         }

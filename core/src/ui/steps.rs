@@ -1,7 +1,7 @@
 //! Steps walked with each mascot, today and in all.
 
 use super::clock::local;
-use crate::hal::Hal;
+use crate::hal::{Accel, Hal};
 use crate::mascots;
 use crate::motion::StepCounter;
 use crate::util::elapsed;
@@ -70,12 +70,15 @@ impl Steps {
         self.unsaved = None;
     }
 
-    pub fn tick(&mut self, hal: &mut dyn Hal, zone: i8, mascot: usize) {
+    /// Returns the reading, when it takes one.
+    pub fn tick(&mut self, hal: &mut dyn Hal, zone: i8, mascot: usize) -> Option<Accel> {
+        let mut accel = None;
         let now = hal.now();
         self.turn_day(hal, zone);
         if self.sampled.is_none_or(|at| elapsed(now, at) >= SAMPLE_MS) {
             self.sampled = Some(now);
-            if hal.accel().is_some_and(|a| self.counter.step(&a, now)) {
+            accel = hal.accel();
+            if accel.is_some_and(|a| self.counter.step(&a, now)) {
                 for count in [&mut self.live.ever[mascot], &mut self.live.today[mascot]] {
                     *count = count.saturating_add(1);
                 }
@@ -84,6 +87,7 @@ impl Steps {
             }
         }
         self.save(now);
+        accel
     }
 
     fn save(&mut self, now: u32) {

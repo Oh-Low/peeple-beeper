@@ -44,13 +44,14 @@ So a new board with the same parts needs one new crate like `rp2350/`. A board w
 | `ui/` | The screens. `ui/mod.rs` has the list of them and moves between them |
 | `games/` | The pond, Fishing, Farming, and Music |
 | `store.rs` | The saved format, and reading every older one |
-| `contacts.rs`, `gps.rs`, `motion.rs` | Contacts and quick messages, GPS sentences and distances, and steps |
+| `contacts.rs`, `gps.rs`, `motion.rs` | Contacts and quick messages, GPS sentences and distances, and steps and which edge is up |
 | `canvas.rs`, `font.rs`, `art.rs`, `sketches.rs` | Drawing |
 
 One step (`Beeper::tick`) never waits. The board calls it over and over.
 
 ## Rules that are easy to break
 
+- **Every screen outside the games is drawn at two sizes**, 128 × 64 and 64 × 128. Use `c.width()`, `c.height()`, and `c.is_tall()`, and make a second canvas with the same edge up. `Canvas` turns the dots by itself.
 - **The order of the Beeple** in `core/src/mascots.rs` is sent over the radio and saved. Add new ones at the end.
 - **The saved format** has a version number in `store.rs`. Old versions must still load.
 - **Frame layouts** must match on every pager. The C version can still talk to this one.

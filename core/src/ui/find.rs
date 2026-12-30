@@ -1,16 +1,16 @@
 //! Finding other people, and being found.
 
-use super::chrome::{self, time_text, Time, LIST_PITCH, LIST_Y, RIGHT};
+use super::chrome::{self, lines, time_text, Rows, Time};
 use super::{menus, Go, Screen, Ui};
 use crate::art;
 use crate::beeper::Link;
-use crate::canvas::{width, Canvas, Picture, WIDTH};
+use crate::canvas::{width, Canvas, Font, Picture};
 use crate::contacts::NodeId;
 use crate::gps::Offset;
 use crate::hal::Hal;
-use crate::motion::{heading_octant, pose, Pose};
+use crate::motion::{heading_octant, heading_of, pose, Pose};
 use crate::radio::locate::{Distance, Grant, Locate, Status};
-use crate::util::{elapsed, text, Name, Text};
+use crate::util::{elapsed, text, Body, Name, Text};
 
 pub struct FindPage {
     /// The person being located.
@@ -175,17 +175,17 @@ impl Ui {
     // --- Drawing ---
 
     pub(super) fn draw_locate_list(&self, c: &mut Canvas, link: &Link) {
-        const VISIBLE: usize = 4;
+        let visible = if c.is_tall() { 9 } else { 4 };
         c.header("LOCATE");
-        let first = chrome::first_row(self.sel, VISIBLE);
-        let rows = (first..link.contacts.len() + 1).zip((12..).step_by(12)).take(VISIBLE);
+        let first = chrome::first_row(self.sel, visible);
+        let rows = (first..link.contacts.len() + 1).zip((12..).step_by(12)).take(visible);
         for (i, y) in rows {
             match i.checked_sub(1) {
                 None => c.tall(2, y, "< back"),
-                Some(i) => c.tall_clipped(2, y, link.contacts[i].name, WIDTH - 4),
+                Some(i) => c.tall_clipped(2, y, link.contacts[i].name, c.width() - 4),
             }
             if i == self.sel {
-                c.invert(0, y - 1, WIDTH, 10);
+                c.invert(0, y - 1, c.width(), 10);
             }
         }
         if link.contacts.is_empty() {
@@ -225,7 +225,8 @@ impl Ui {
         if let Some(Distance::Found(to)) = distance {
             // There is no direction to someone in the same place.
             let heading = to.octant().and_then(|_| hal.heading());
-            if let Some(h) = heading {
+            if let Some(mut h) = heading {
+                h.degrees = heading_of(c.up(), h.degrees);
                 match pose(&h, to, hal.now(), &mut self.find.held_since) {
                     Pose::Ready(octant) => {
                         let line = if locate.is_busy() {
@@ -266,24 +267,32 @@ impl Ui {
     pub(super) fn draw_ask_track(&self, c: &mut Canvas, link: &Link) {
         c.header("TRACK?");
         let name = link.locate.asking().map_or(Name::new("contact"), |id| name_of(link, &id));
-        c.tall(2, 16, name);
-        c.tall(2, 32, "Allow");
-        c.tall(2, 44, "Deny");
-        c.invert(0, if self.sel == 0 { 31 } else { 43 }, WIDTH, 10);
+        lines(c, Font::Tall, 2, 16, name, 2);
+        // A long name takes two lines on a tall page.
+        let allow = if c.is_tall() { 40 } else { 32 };
+        c.tall(2, allow, "Allow");
+        c.tall(2, allow + 12, "Deny");
+        c.invert(0, allow - 1 + if self.sel == 0 { 0 } else { 12 }, c.width(), 10);
     }
 
     pub(super) fn draw_tracked(&self, c: &mut Canvas) {
         c.header("TRACKED");
-        c.tall(2, 20, self.find.tracker);
-        c.tall(2, 36, "is locating you");
+        let after = lines(c, Font::Tall, 2, 20, self.find.tracker, 2);
+        lines(c, Font::Tall, 2, after + 7, "is locating you", 2);
     }
 
     pub(super) fn draw_tracks(&mut self, c: &mut Canvas, link: &Link, time: Time, now: u32) {
-        chrome::page(c, "TRACKS", time);
-        let mut say = |lines: &[&str]| {
-            for (line, y) in lines.iter().zip((LIST_Y..).step_by(LIST_PITCH as usize)) {
-                c.small(2, y, line);
+        let top = chrome::page(c, "TRACKS", time);
+        // Each part is a line on a wide page. A tall one breaks them where it needs to.
+        let mut say = |parts: &[&str]| {
+            let mut all = Body::EMPTY;
+            for part in parts {
+                if !all.is_empty() {
+                    all.push(if c.is_tall() { b' ' } else { b'\n' });
+                }
+                part.bytes().for_each(|b| all.push(b));
             }
+            lines(c, Font::Small, 2, top, all, 6);
         };
         if link.locate.open {
             return say(&["Tracking is open.", "All your contacts", "can see you."]);
@@ -294,13 +303,22 @@ impl Ui {
         }
         // One can end while the list is open.
         self.sel = self.sel.min(n - 1);
-        chrome::list(c, n, self.sel, 5, |c, i, y| {
+        let rows = Rows::below(c, top, 2);
+        // The last line is for the hint.
+        let rows = Rows { visible: rows.visible - 1, ..rows };
+        let right = c.width() - 4;
+        chrome::list(c, rows, n, self.sel, |c, i, y| {
             let Some(grant) = who_can_see(&link.locate, now).nth(i) else { return };
             let left = text!("{} min", elapsed(grant.until, now).div_ceil(60_000));
-            c.small_right(RIGHT, y, left);
-            c.small_clipped(2, y, name_of(link, &grant.id), RIGHT - width(left) - 6);
+            let name = name_of(link, &grant.id);
+            if c.is_tall() {
+                c.small_clipped(2, y, name, right - 2);
+                return c.small_right(right, y + 8, left);
+            }
+            c.small_right(right, y, left);
+            c.small_clipped(2, y, name, right - width(left) - 6);
         });
-        c.small(2, 57, "press to stop");
+        c.small(2, c.height() - 7, "press to stop");
     }
 }
 
@@ -310,7 +328,8 @@ const FACING: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 
 fn draw_tracking(c: &mut Canvas) {
     chrome::title(c, "TRACKING");
-    c.picture(&art::SPIDER, 65, 10);
+    let (x, y) = chrome::picture_half(c);
+    c.picture(&art::SPIDER, x + 1, y + 10);
 }
 
 fn tracking_line(c: &mut Canvas, y: i32, s: impl AsRef<[u8]>) {
@@ -341,5 +360,9 @@ fn draw_arrow(c: &mut Canvas, to: Offset, octant: i32, line: Text<40>) {
         _ => (&art::ARROW_UP_RIGHT, 21, 31, true, false),
     };
     c.picture_flipped(p, x, y, flip_x, flip_y);
-    c.small_clipped(2, 57, line, 124);
+    if c.is_tall() {
+        lines(c, Font::Small, 2, 57, line, 2);
+    } else {
+        c.small_clipped(2, 57, line, 124);
+    }
 }

@@ -105,7 +105,10 @@ impl Editor {
     }
 
     pub fn draw(&self, c: &mut Canvas, title: &str, time: Time) {
-        chrome::page(c, title, time);
+        let top = chrome::page(c, title, time);
+        if c.is_tall() {
+            return self.draw_tall(c, top);
+        }
         self.draw_draft(c);
         c.hline(1, 25, 90);
 
@@ -128,6 +131,65 @@ impl Editor {
             }
         }
         c.vline(30, 32, 32);
+    }
+
+    /// The draft on several lines, and under it the keys in the order the knob meets them.
+    fn draw_tall(&self, c: &mut Canvas, top: i32) {
+        const X: i32 = 2;
+        const ROOM: i32 = 60;
+        const KEYS_Y: i32 = 56;
+        let draft = self.draft.as_bytes();
+        let rows = (KEYS_Y - 4 - top) / 8;
+
+        // Once to find the caret, and again to draw the lines around it.
+        let mut caret = (0, 0, 0);
+        for draw in [false, true] {
+            let first = (caret.1 - rows + 1).max(0);
+            let (mut x, mut row) = (0, 0);
+            for i in 0..=draft.len() {
+                let w = draft.get(i).map_or(4, |&b| width([b]));
+                if x + w > ROOM {
+                    (x, row) = (0, row + 1);
+                }
+                if i == self.caret {
+                    caret = (x, row, w);
+                }
+                if draw && i < draft.len() && (first..first + rows).contains(&row) {
+                    c.small(X + x, top + (row - first) * 8, [draft[i]]);
+                }
+                x += w;
+            }
+            if draw {
+                let (x, row, w) = caret;
+                c.invert(X + x, top + (row - first) * 8, w, Font::Small.height());
+            }
+        }
+        c.hline(1, KEYS_Y - 4, 62);
+
+        let (mut x, mut y, mut group) = (X, KEYS_Y, LEFT.len());
+        for (i, (row, key)) in self.keys().enumerate() {
+            let control = i < self.left_keys();
+            let (label, w) = match key {
+                Key::Char(b) if !control => ([b], ink_width(b)),
+                _ => ([0], width(LEFT[row].0) - 1),
+            };
+            // Letters, digits, and signs each start a line, and so does one that is full. The two
+            // rows of letters run together.
+            let kind = if control { 0 } else { row.max(1) };
+            if group != kind && i > 0 || x + w > X + ROOM {
+                (x, y) = (X, y + if group == 0 && kind != 0 { 11 } else { 8 });
+            }
+            group = kind;
+            if control {
+                c.small(x, y, LEFT[row].0);
+            } else {
+                c.small(x, y, label);
+            }
+            if i == self.at {
+                c.invert(x - 1, y - 1, w + 2, Font::Small.height() + 1);
+            }
+            x += w + if control { 6 } else { 2 };
+        }
     }
 
     /// Long text scrolls so that the caret stays in view.

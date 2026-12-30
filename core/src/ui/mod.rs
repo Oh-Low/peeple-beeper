@@ -14,12 +14,13 @@ mod settings;
 pub mod steps;
 
 use crate::beeper::Link;
-use crate::canvas::{Canvas, WIDTH};
+use crate::canvas::{Canvas, Edge};
 use crate::contacts::{NodeId, QuickMessages};
 use crate::games::music::{Music, Ring, Song, Songs};
 use crate::games::{farming::Farming, fishing::Fishing};
 use crate::hal::{Hal, Knob, Note};
 use crate::mascots;
+use crate::motion::Upright;
 use crate::util::{elapsed, Name, Newest};
 use beeple::BeeplePage;
 use clock::Light;
@@ -99,6 +100,8 @@ pub struct Ui {
     reading: usize,
     held: Option<Place>,
     slide: Option<Slide>,
+    /// How the pager is held.
+    upright: Upright,
 
     pub inbox: Newest<Received, KEPT_MAX>,
     pub outbox: Newest<Sent, KEPT_MAX>,
@@ -145,6 +148,7 @@ impl Ui {
             reading: 0,
             held: None,
             slide: None,
+            upright: Upright::new(),
             inbox: Newest::new(Received::BLANK),
             outbox: Newest::new(Sent::BLANK),
             waiting: 0,
@@ -249,7 +253,11 @@ impl Ui {
 
     pub fn tick(&mut self, link: &mut Link, hal: &mut dyn Hal) {
         self.tick_locate(link, hal);
-        self.steps.tick(hal, self.zone, self.mascot);
+        let accel = self.steps.tick(hal, self.zone, self.mascot);
+        // Tipping the pager to steer is not turning it.
+        if let Some(accel) = accel.filter(|_| !self.is_tilt_steered()) {
+            self.upright.read(&accel, hal.now());
+        }
         self.tick_games(hal);
         self.tick_send(link, hal);
     }
@@ -489,7 +497,8 @@ impl Ui {
         if self.screen == Screen::Settings {
             self.settings.tick_tests(hal);
         }
-        let mut next = Canvas::new();
+        let up = if self.is_in_game() { Edge::Top } else { self.upright.edge };
+        let mut next = Canvas::with_up(up);
         self.draw(&mut next, link, hal);
         if self.dark {
             next.invert_all();
@@ -497,8 +506,10 @@ impl Ui {
 
         let now = hal.now();
         self.end_slide(now);
+        // What it was sliding from is the wrong way up.
+        self.slide.take_if(|slide| slide.from.up() != up);
         if let Some(slide) = &self.slide {
-            let shift = (elapsed(now, slide.at) * WIDTH as u32 / SLIDE_MS) as i32;
+            let shift = (elapsed(now, slide.at) * next.width() as u32 / SLIDE_MS) as i32;
             let shift = if slide.go == Go::Out { -shift } else { shift };
             hal.display().slide(&slide.from, &next, shift);
         } else if *hal.display() != next {

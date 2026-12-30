@@ -1,10 +1,10 @@
 //! Settings, and the owner's name.
 
-use super::chrome::{invert_cut, RIGHT};
+use super::chrome::invert_cut;
 use super::editor::Pressed;
 use super::{menus, Go, Screen, Ui};
 use crate::beeper::Link;
-use crate::canvas::{fit, width, Canvas, HEADER_H, HEIGHT};
+use crate::canvas::{fit, width, Canvas, HEADER_H};
 use crate::hal::{Hal, Note};
 use crate::util::{elapsed, text, Text};
 
@@ -24,7 +24,6 @@ static LABELS: [&str; ROWS] = [
     "BEEP TEST",
 ];
 
-const VISIBLE: usize = 5;
 const RULE_X: i32 = 63;
 
 pub struct SettingsPage {
@@ -142,22 +141,33 @@ impl Ui {
 
     pub(super) fn draw_settings(&mut self, c: &mut Canvas, link: &Link) {
         c.header("SETTINGS");
+        // A tall page has room for all of them, even with a long value or two under its label.
+        let tall = c.is_tall();
+        let visible = if tall { ROWS } else { 5 };
         let first = &mut self.settings.first;
-        *first = (*first).clamp((self.sel + 1).saturating_sub(VISIBLE), self.sel);
-        let first = *first;
+        *first = (*first).clamp((self.sel + 1).saturating_sub(visible), self.sel);
+        // Turned from wide to tall, there may be room for more above.
+        let first = (*first).min(ROWS - visible);
+        let right = c.width() - 4;
 
-        for (row, y) in (first..ROWS).zip((12..).step_by(10)).take(VISIBLE) {
+        let mut y = 12;
+        for row in (first..ROWS).take(visible) {
             c.small(4, y, LABELS[row]);
             let value = self.setting_value(link, row);
             let value = fit(value.as_bytes(), 60);
             let w = width(value);
-            c.small(RIGHT + 1 - w, y, value);
+            let under = tall && 4 + width(LABELS[row]) + 3 + w > right;
+            let value_y = if under { y + 8 } else { y };
+            c.small(right + 1 - w, value_y, value);
             if row == self.sel && self.settings.editing {
-                c.invert(RIGHT - w, y - 1, w + 2, 8);
+                c.invert(right - w, value_y - 1, w + 2, 8);
             } else if row == self.sel {
-                invert_cut(c, 1, y - 1, 61, 8);
+                invert_cut(c, 1, y - 1, if tall && !under { right - 2 - w } else { 61 }, 8);
             }
+            y = value_y + 10;
         }
-        c.vline(RULE_X, HEADER_H, HEIGHT - HEADER_H);
+        if !tall {
+            c.vline(RULE_X, HEADER_H, c.height() - HEADER_H);
+        }
     }
 }

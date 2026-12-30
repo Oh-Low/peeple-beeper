@@ -1,7 +1,8 @@
 //! What the master document promises, on simulated pagers.
 
+use beeper::canvas::Edge;
 use beeper::gps::Offset;
-use beeper::hal::{Knob, Note, WallClock};
+use beeper::hal::{Hal, Knob, Note, WallClock};
 use beeper::ui::mail::State;
 use beeper::ui::Screen;
 use sim::Field;
@@ -313,4 +314,50 @@ fn a_ringtone_picked_by_name_still_loads() {
     let ui = &bench.field.units[1].beeper.ui;
     assert_eq!(ui.rings[0].beats, ui.songs[0].beats);
     assert_eq!(ui.rings[1].beats, [0; 16]);
+}
+
+fn up(bench: &mut Bench, i: usize) -> Edge {
+    bench.run(500);
+    bench.field.units[i].machine.canvas.up()
+}
+
+#[test]
+fn the_screen_turns_with_the_pager_except_in_games() {
+    let mut bench = Bench::new(&[0]);
+    assert_eq!(up(&mut bench, 0), Edge::Top);
+    for edge in [Edge::Left, Edge::Right] {
+        bench.field.units[0].machine.up = Some(edge);
+        assert_eq!(up(&mut bench, 0), edge);
+        // Laid flat, it stays as it was.
+        bench.field.units[0].machine.up = None;
+        assert_eq!(up(&mut bench, 0), edge);
+    }
+
+    bench.hands(0, TO_MUSIC);
+    assert_eq!(up(&mut bench, 0), Edge::Top, "the song maker");
+    bench.hands(0, "bb");
+    assert_eq!(up(&mut bench, 0), Edge::Right);
+    bench.hands(0, "bb");
+    // Fishing, then Farming.
+    for game in ["pddpdp", "pddpdp"] {
+        bench.hands(0, game);
+        assert_eq!(up(&mut bench, 0), Edge::Top, "{game}");
+        bench.hands(0, "bbb");
+        assert_eq!(bench.screen(0), Screen::Menu);
+        assert_eq!(up(&mut bench, 0), Edge::Right);
+    }
+
+    bench.field.units[0].machine.up = Some(Edge::Top);
+    assert_eq!(up(&mut bench, 0), Edge::Top);
+}
+
+#[test]
+fn a_ringing_motor_does_not_turn_the_screen() {
+    let mut bench = Bench::new(&[0]);
+    let machine = &mut bench.field.units[0].machine;
+    machine.up = Some(Edge::Left);
+    machine.vibe(1000);
+    assert_eq!(up(&mut bench, 0), Edge::Top);
+    bench.run(1000);
+    assert_eq!(up(&mut bench, 0), Edge::Left);
 }

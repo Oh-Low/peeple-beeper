@@ -1,12 +1,12 @@
 //! Messages: writing, sending, reading, and the notice when one arrives.
 
-use super::chrome::{self, time_text, Time, LIST_PITCH, LIST_ROWS, LIST_Y, RIGHT};
+use super::chrome::{self, lines, time_text, Rows, Time, LIST_PITCH, RIGHT};
 use super::clock::Stamp;
 use super::editor::Pressed;
 use super::{menus, Go, Screen, Ui};
 use crate::art;
 use crate::beeper::Link;
-use crate::canvas::{clip, width, wrap, Canvas, Font, HEIGHT, WIDTH};
+use crate::canvas::{clip, width, wrap, Canvas, Font};
 use crate::contacts::NodeId;
 use crate::hal::Hal;
 use crate::radio::frames::MessageId;
@@ -325,12 +325,15 @@ impl Ui {
     // --- Drawing ---
 
     pub(super) fn draw_inbox(&self, c: &mut Canvas, time: Time) {
-        chrome::page(c, "INBOX", time);
+        let top = chrome::page(c, "INBOX", time);
         if self.inbox.is_empty() {
-            c.small(2, LIST_Y, "no pages");
+            c.small(2, top, "no pages");
         }
-        chrome::list(c, self.inbox.len(), self.sel, LIST_ROWS, |c, i, y| {
+        chrome::list(c, Rows::below(c, top, 2), self.inbox.len(), self.sel, |c, i, y| {
             let m = &self.inbox[i];
+            if c.is_tall() {
+                return two_lines(c, y, m.from, time_text(m.when.time), m.text);
+            }
             c.small_clipped(2, y, m.from, 39);
             c.small(43, y, time_text(m.when.time));
             c.small_clipped(64, y, m.text, 61);
@@ -338,19 +341,23 @@ impl Ui {
     }
 
     pub(super) fn draw_outbox(&self, c: &mut Canvas, link: &Link, time: Time, now: u32) {
-        chrome::page(c, "OUTBOX", time);
+        let top = chrome::page(c, "OUTBOX", time);
         if self.outbox.is_empty() {
-            c.small(2, LIST_Y, "no pages");
+            c.small(2, top, "no pages");
         }
-        chrome::list(c, self.outbox.len(), self.sel, LIST_ROWS, |c, i, y| {
+        chrome::list(c, Rows::below(c, top, 2), self.outbox.len(), self.sel, |c, i, y| {
             let m = &self.outbox[i];
-            c.small_clipped(2, y, m.name, 40);
-            match m.state {
-                State::Failed => c.small(44, y, "Fail"),
-                State::Sending if link.messages.first_wait_over(now) => c.small(44, y, "Retry"),
-                State::Sending => c.small(44, y, "Send"),
-                State::Delivered => c.small(44, y, time_text(m.when.time)),
+            let state = match m.state {
+                State::Failed => text!("Fail"),
+                State::Sending if link.messages.first_wait_over(now) => text!("Retry"),
+                State::Sending => text!("Send"),
+                State::Delivered => time_text(m.when.time),
+            };
+            if c.is_tall() {
+                return two_lines(c, y, m.name, state, m.text);
             }
+            c.small_clipped(2, y, m.name, 40);
+            c.small(44, y, state);
             c.small_clipped(66, y, m.text, 59);
         });
     }
@@ -358,8 +365,8 @@ impl Ui {
     pub(super) fn draw_read(&self, c: &mut Canvas, time: Time) {
         let Some(m) = self.inbox.get(self.reading) else { return self.draw_inbox(c, time) };
         let title = text!("INBOX {}/{}", self.reading + 1, self.inbox.len());
-        chrome::page(c, title, time);
-        draw_message(c, m.from, &m.when, m.text, "", text!("{} dBm", m.strength));
+        let top = chrome::page(c, title, time);
+        draw_message(c, top, m.from, &m.when, m.text, "", text!("{} dBm", m.strength));
     }
 
     pub(super) fn draw_read_sent(&self, c: &mut Canvas, link: &Link, time: Time) {
@@ -378,49 +385,66 @@ impl Ui {
             ),
         };
         let title = text!("OUTBOX {}/{}", self.reading + 1, self.outbox.len());
-        chrome::page(c, title, time);
-        draw_message(c, m.name, &m.when, m.text, left, right);
+        let top = chrome::page(c, title, time);
+        draw_message(c, top, m.name, &m.when, m.text, left, right);
     }
 
     pub(super) fn draw_compose(&self, c: &mut Canvas, link: &Link, time: Time, messages: bool) {
-        chrome::page(c, "COMPOSE", time);
+        let top = chrome::page(c, "COMPOSE", time);
         let who = if messages {
             link.contacts.position(&self.compose_to).unwrap_or(0)
         } else {
             self.sel
         };
-        let rows = || (LIST_Y..).step_by(LIST_PITCH as usize).take(LIST_ROWS);
+        // Contacts are left of the messages, or above them.
+        const PEOPLE: usize = 5;
+        let tall = c.is_tall();
+        let (people, texts) = if tall {
+            let below = top + PEOPLE as i32 * LIST_PITCH + 5;
+            let people = Rows { top, pitch: LIST_PITCH, visible: PEOPLE };
+            (people, Rows::below(c, below, 1))
+        } else {
+            (Rows::WIDE, Rows::WIDE)
+        };
+        let (people_w, text_x) = if tall { (c.width(), 0) } else { (44, 49) };
+        let each = |rows: &Rows| (rows.top..).step_by(LIST_PITCH as usize).take(rows.visible);
         if link.contacts.is_empty() {
-            c.small(2, LIST_Y, "pair first");
+            c.small(2, top, "pair first");
         }
-        let first = chrome::first_row(who, LIST_ROWS);
-        for (i, y) in (first..link.contacts.len()).zip(rows()) {
-            c.small_clipped(2, y, link.contacts[i].name, 41);
+        let first = chrome::first_row(who, people.visible);
+        for (i, y) in (first..link.contacts.len()).zip(each(&people)) {
+            c.small_clipped(2, y, link.contacts[i].name, people_w - 3);
             if i == who {
-                c.invert(0, y - 1, 44, LIST_PITCH);
+                c.invert(0, y - 1, people_w, LIST_PITCH);
             }
         }
 
         // The last row is always for writing one.
         let quick = self.quick.len();
-        let visible = LIST_ROWS - 1;
+        let visible = texts.visible - 1;
         let first = if messages && self.sel < quick {
             chrome::first_row(self.sel, visible)
         } else {
             0
         };
         let shown = (first..quick).take(visible).chain([quick]);
-        for (i, y) in shown.zip(rows()) {
+        let (x, room) = if tall { (2, 60) } else { (56, 69) };
+        for (i, y) in shown.zip(each(&texts)) {
             match self.quick.get(i) {
-                Some(text) => c.small_clipped(56, y, text, 69),
-                None => c.small(56, y, "Custom"),
+                Some(text) => c.small_clipped(x, y, text, room),
+                None => c.small(x, y, "Custom"),
             }
             if messages && i == self.sel {
-                c.invert(49, y - 1, WIDTH - 49, LIST_PITCH);
+                c.invert(text_x, y - 1, c.width() - text_x, LIST_PITCH);
             }
         }
-        c.vline(46, LIST_Y, HEIGHT - LIST_Y);
-        c.vline(47, LIST_Y, HEIGHT - LIST_Y);
+        if tall {
+            c.hline(0, texts.top - 4, c.width());
+            c.hline(0, texts.top - 3, c.width());
+        } else {
+            c.vline(46, top, c.height() - top);
+            c.vline(47, top, c.height() - top);
+        }
     }
 
     pub(super) fn draw_sending(&self, c: &mut Canvas) {
@@ -460,10 +484,11 @@ impl Ui {
             }
             None => {
                 chrome::title(c, title);
-                c.picture(&art::SPIDER, 65, 10);
+                let (x, y) = chrome::picture_half(c);
+                c.picture(&art::SPIDER, x + 1, y + 10);
                 // The thread it hangs from.
-                c.vline(95, 0, 10);
-                c.vline(96, 0, 10);
+                c.vline(x + 31, y, 10);
+                c.vline(x + 32, y, 10);
             }
         }
         c.hline(0, 14, 44);
@@ -471,7 +496,11 @@ impl Ui {
         if let Some(m) = message {
             c.small_clipped(3, 17, m.from, 26);
             c.small(32, 17, time_text(m.when.time));
-            draw_lines(c, 3, 29, m.text, 60);
+            let mut lines: [&[u8]; 4] = [b""; 4];
+            let n = wrap(m.text.as_bytes(), 60, &mut lines);
+            for (line, y) in lines[..n].iter().zip((29..).step_by(8)) {
+                c.small(3, y, line);
+            }
         }
         if elapsed(now, self.flash_at) < FLASH_MS {
             c.invert_all();
@@ -479,17 +508,18 @@ impl Ui {
     }
 }
 
-fn draw_lines(c: &mut Canvas, x: i32, y: i32, text: Body, max: i32) {
-    let mut lines: [&[u8]; 4] = [b""; 4];
-    let n = wrap(text.as_bytes(), max, &mut lines);
-    for (line, y) in lines[..n].iter().zip((y..).step_by(8)) {
-        c.small(x, y, line);
-    }
+/// A row of a list on a tall page.
+fn two_lines(c: &mut Canvas, y: i32, who: Name, right: Text<40>, text: Body) {
+    let end = c.width() - 2;
+    c.small_right(end + 1, y, right);
+    c.small_clipped(2, y, who, end - width(right) - 5);
+    c.small_clipped(2, y + 8, text, end - 2);
 }
 
 /// One open message: who and when, all of the text, then a line about the radio.
 fn draw_message(
     c: &mut Canvas,
+    top: i32,
     who: Name,
     when: &Stamp,
     body: Body,
@@ -501,10 +531,26 @@ fn draw_message(
         Some((month, day)) => text!("{month}/{day} {time}"),
         None => time,
     };
+    if c.is_tall() {
+        c.small_clipped(2, top, who, 60);
+        c.small(2, top + 8, when);
+        c.hline(1, top + 17, 62);
+        let top = top + 20;
+        // The line about the radio goes at the bottom, on as many lines as it needs.
+        let (mut a, mut b): ([&[u8]; 2], [&[u8]; 2]) = Default::default();
+        let (left, right) = (left.as_ref(), right.as_ref());
+        let (a_n, b_n) = (wrap(left, 60, &mut a), wrap(right, 60, &mut b));
+        let foot = c.height() - (a_n + b_n) as i32 * 8;
+        for (line, y) in a[..a_n].iter().chain(&b[..b_n]).zip((foot..).step_by(8)) {
+            c.small(2, y, line);
+        }
+        lines(c, Font::Small, 2, top, body, ((foot - top) / 8) as usize);
+        return;
+    }
     c.small_right(RIGHT, 16, when);
     c.small_clipped(2, 16, who, RIGHT - width(when) - 6);
     c.hline(1, 24, RIGHT);
-    draw_lines(c, 2, 26, body, RIGHT - 2);
+    lines(c, Font::Small, 2, 26, body, 4);
     c.small(2, 57, left);
     c.small_right(RIGHT, 57, right);
 }

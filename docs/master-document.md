@@ -134,7 +134,7 @@ The whole pager is one repeated step. Nothing in it waits for a person or anothe
    2. continue sending the current message, unless a locate is in progress or a location reply was just sent;
    3. send any relayed message that is due;
    4. run locating.
-5. Update the locate screen, compass, steps, fishing, and farming.
+5. Update the locate screen, compass, steps, which edge is up, fishing, and farming.
 6. Apply the result of a send.
 7. Show a tracking prompt or warning if one is due.
 8. Handle the knob and Back. This is skipped if a message or tracking notice appeared during this step, so a press meant for the old screen cannot act on the new one.
@@ -358,7 +358,25 @@ Moving between screens slides the picture for 200 ms. The slide is skipped when 
 | Beeple | Select, Stats, and Games |
 | Settings | See below |
 
-The main menu and the Peeple menu show the chosen mascot on the right half. The clock and battery can be shown above the menu. While charging, the battery also shows the time left in hours or minutes.
+The main menu and the Peeple menu show the chosen mascot on the right half, or the bottom half when the pager is on its side. The clock and battery can be shown above the menu. While charging, the battery also shows the time left in hours or minutes.
+
+### On its side
+
+Held on its side, either way, the pager turns its screens to 64 wide and 128 high. Upside down counts as upright, so the picture is not turned over.
+
+- The screen turns once the pager has been held a new way for 300 ms. That edge has to be raised at least 30 degrees from flat, and be clearly nearer to up than its neighbour.
+- Lying flat changes nothing, so the arrow to another person keeps the way the pager was last held. The arrow and "You're looking" go by the edge that is up.
+- Readings are ignored while the motor runs, and while a fish is being fought.
+- Games, the song maker included, are always drawn wide. Its Save and Load screens turn.
+
+| Screen | On its side |
+|---|---|
+| Main menu, Peeple, Beeple, sending, alerts, locating | The picture goes under the words |
+| Inbox, Outbox, Tracks | Each row has two lines: who and when, then the message or the time left |
+| An open message | More lines, with the radio line at the bottom |
+| Compose | Contacts above, messages below |
+| Writing text | Up to four lines of the draft, with the keys under it in the same order for the knob |
+| Settings | All rows at once. A value that does not fit goes under its label |
 
 ### Compose
 
@@ -532,6 +550,7 @@ The bench is a window with several pagers that run the real product layer.
 - Strength falls evenly from −30 dBm when touching to −90 dBm at the limit.
 - Pagers can be added, up to 16, and removed.
 - Each has buttons to move it north, east, south, or west by 5 feet (25 with Shift), and to turn it by 15 degrees (45 with Shift).
+- Each can be turned onto either side and back. The window shows it as someone holding it that way would see it.
 - Each can be set flat or tipped, still or moving, and with or without a view of the sky. "Moving" also makes steps.
 - The knob works by scrolling, dragging, clicking, or the keyboard. The arrow keys tip the pager while a fish is being fought.
 - All speakers are mixed into the computer's sound.
@@ -595,5 +614,5 @@ The tests run on simulated hardware. They do not cover the code that is particul
 **Not confirmed on real hardware**
 
 - Any of the Rust firmware. It has not been run on either board.
-- Which way the tilt sensor faces on either board. Fishing may steer the wrong way until this is checked.
+- Which way the tilt sensor faces on either board. Until this is checked, Fishing may steer the wrong way, and the screen may turn upside down or at the wrong time.
 - The time-to-full estimate on the RP2350 board. It still uses the Feather's smaller battery and slower charger.

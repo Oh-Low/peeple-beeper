@@ -3,6 +3,7 @@
 //!
 //! Only a release build says anything about the board: `cargo test --release -p sim --test stack`.
 
+use beeper::canvas::Edge;
 use beeper::gps::Offset;
 use beeper::hal::{Knob, WallClock};
 use sim::Field;
@@ -43,6 +44,9 @@ fn walk(mut field: Box<Field>) {
                 15..=22 => machine.push_knob(Knob::Press),
                 23..=26 => machine.push_knob(Knob::Release),
                 27 => machine.push_back(),
+                28 if step % 64 == 0 => machine.up = Some(Edge::Left),
+                29 if step % 64 == 0 => machine.up = Some(Edge::Right),
+                30 if step % 64 == 0 => machine.up = Some(Edge::Top),
                 _ => {}
             }
             field.tick(i, step * 16, NOON);

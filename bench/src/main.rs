@@ -1,11 +1,12 @@
 //! Pagers in a desktop window, on a field where distance matters.
 //!
 //! `bench --picture FILE [KEYS]` presses some keys on the first pager, writes one picture of the
-//! window, and quits. `d` and `u` turn the knob, `p` presses it, and `b` is Back.
+//! window, and quits. `d` and `u` turn the knob, `p` presses it, `b` is Back, and `t` turns the pager.
 
 mod draw;
 mod sdl;
 
+use beeper::canvas::Edge;
 use beeper::gps::Offset;
 use beeper::hal::{Date, Knob, WallClock};
 use draw::{Layout, Spot};
@@ -70,7 +71,7 @@ impl Bench {
     }
 
     fn layout(&self) -> Layout {
-        Layout::new(self.window.size().0, self.scroll)
+        Layout::new(self.window.size().0, self.scroll, self.field.units.iter().any(draw::is_on_side))
     }
 
     fn scroll_to(&mut self, y: i32) {
@@ -94,6 +95,16 @@ impl Bench {
 
     fn turn(&mut self, down: bool) {
         self.knob(if down { Knob::Clockwise } else { Knob::CounterClockwise });
+    }
+
+    /// The pager in front goes from upright onto one side, then the other.
+    fn turn_over(&mut self) {
+        let up = &mut self.field.units[self.focus].machine.up;
+        *up = Some(match up {
+            None | Some(Edge::Top) => Edge::Left,
+            Some(Edge::Left) => Edge::Right,
+            Some(Edge::Right) => Edge::Top,
+        });
     }
 
     fn move_unit(&mut self, i: usize, east: i32, north: i32) {
@@ -126,6 +137,7 @@ impl Bench {
             | Spot::Shake(i)
             | Spot::Sky(i)
             | Spot::Sample(i)
+            | Spot::Turn(i)
             | Spot::Face(i, _) => self.focus = i,
         }
         let turn = if self.window.shift_held() { 45 } else { 15 };
@@ -137,6 +149,10 @@ impl Bench {
             Spot::Shake(_) => unit.machine.still = !unit.machine.still,
             Spot::Sky(_) => unit.sky = !unit.sky,
             Spot::Sample(_) => unit.beeper.link.locate.listen_soon(sdl::ticks()),
+            Spot::Turn(_) => {
+                self.turn_over();
+                self.fit_window();
+            }
             Spot::Face(_, way) => {
                 let degrees = &mut unit.machine.heading_deg;
                 *degrees = (*degrees + way * turn).rem_euclid(360);
@@ -159,6 +175,7 @@ impl Bench {
                 | Spot::Shake(i)
                 | Spot::Sky(i)
                 | Spot::Sample(i)
+                | Spot::Turn(i)
                 | Spot::Face(i, _),
             ) => {
                 self.focus = i;
@@ -185,8 +202,8 @@ impl Bench {
             Event::Wheel(up) => self.wheel(up),
             Event::Key(Key::Up) => self.turn(false),
             Event::Key(Key::Down) => self.turn(true),
-            Event::Key(Key::PageUp) => self.scroll_to(self.scroll - draw::ROW_H),
-            Event::Key(Key::PageDown) => self.scroll_to(self.scroll + draw::ROW_H),
+            Event::Key(Key::PageUp) => self.scroll_to(self.scroll - self.layout().row_h()),
+            Event::Key(Key::PageDown) => self.scroll_to(self.scroll + self.layout().row_h()),
             Event::Key(Key::Escape) => self.field.units[self.focus].machine.push_back(),
             Event::Key(Key::Enter) => self.press(),
             Event::Key(Key::Backspace) => self.field.units[self.focus].beeper.ui.delete(),
@@ -301,6 +318,7 @@ fn run() -> Result<(), String> {
                 'u' => bench.turn(false),
                 'p' => bench.press(),
                 'b' => bench.field.units[0].machine.push_back(),
+                't' => bench.turn_over(),
                 _ => {}
             }
             for _ in 0..20 {
@@ -308,6 +326,7 @@ fn run() -> Result<(), String> {
                 bench.tick(now);
             }
         }
+        bench.fit_window();
         bench.draw();
         return std::fs::write(&file, bench.window.picture()).map_err(|e| format!("{file}: {e}"));
     }

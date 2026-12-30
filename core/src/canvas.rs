@@ -41,30 +41,78 @@ impl Picture {
     }
 }
 
+/// The edge of the pager that is at the top, named as when the screen is wide.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    Top,
+    Left,
+    Right,
+}
+
 /// 8 bands of 128 bytes. Each byte is 8 stacked pixels, with the top one in the lowest bit.
-#[derive(Clone, PartialEq, Eq)]
-pub struct Canvas(pub [u8; BYTES]);
+///
+/// The bytes are always as the screen wants them. With the left or right edge up, everything is
+/// drawn on a page 64 wide and 128 high, and turned on its way into the bytes.
+#[derive(Clone)]
+pub struct Canvas(pub [u8; BYTES], Edge);
+
+/// Whether they look the same on the screen.
+impl PartialEq for Canvas {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
 
 impl Canvas {
     pub const fn new() -> Canvas {
-        Canvas([0; BYTES])
+        Self::with_up(Edge::Top)
+    }
+
+    pub const fn with_up(up: Edge) -> Canvas {
+        Canvas([0; BYTES], up)
+    }
+
+    pub fn up(&self) -> Edge {
+        self.1
+    }
+
+    pub fn is_tall(&self) -> bool {
+        self.1 != Edge::Top
+    }
+
+    pub fn width(&self) -> i32 {
+        if self.is_tall() { HEIGHT } else { WIDTH }
+    }
+
+    pub fn height(&self) -> i32 {
+        if self.is_tall() { WIDTH } else { HEIGHT }
+    }
+
+    /// The same screen, for someone who holds it with another edge up.
+    pub fn seen_from(&self, up: Edge) -> Canvas {
+        Canvas(self.0, up)
     }
 
     pub fn clear(&mut self) {
         self.0.fill(0);
     }
 
-    fn spot(x: i32, y: i32) -> Option<(usize, u8)> {
+    fn spot(&self, x: i32, y: i32) -> Option<(usize, u8)> {
+        let (x, y) = match self.1 {
+            Edge::Top => (x, y),
+            Edge::Left => (y, HEIGHT - 1 - x),
+            Edge::Right => (WIDTH - 1 - y, x),
+        };
         let inside = (0..WIDTH).contains(&x) && (0..HEIGHT).contains(&y);
         inside.then(|| (((y >> 3) * WIDTH + x) as usize, 1 << (y & 7)))
     }
 
     pub fn get(&self, x: i32, y: i32) -> bool {
-        Self::spot(x, y).is_some_and(|(i, bit)| self.0[i] & bit != 0)
+        self.spot(x, y).is_some_and(|(i, bit)| self.0[i] & bit != 0)
     }
 
     pub fn put(&mut self, x: i32, y: i32, on: bool) {
-        if let Some((i, bit)) = Self::spot(x, y) {
+        if let Some((i, bit)) = self.spot(x, y) {
             if on {
                 self.0[i] |= bit;
             } else {
@@ -80,7 +128,7 @@ impl Canvas {
     pub fn invert(&mut self, x: i32, y: i32, w: i32, h: i32) {
         for yy in y..y + h {
             for xx in x..x + w {
-                if let Some((i, bit)) = Self::spot(xx, yy) {
+                if let Some((i, bit)) = self.spot(xx, yy) {
                     self.0[i] ^= bit;
                 }
             }
@@ -189,7 +237,7 @@ impl Canvas {
     pub fn text(&mut self, font: Font, x: i32, y: i32, s: impl AsRef<[u8]>) {
         let mut cx = x;
         for c in chars(s.as_ref()) {
-            if cx >= WIDTH {
+            if cx >= self.width() {
                 return;
             }
             for (dx, col) in columns(c, font).iter().enumerate() {
@@ -219,7 +267,7 @@ impl Canvas {
 
     pub fn tall_centered(&mut self, y: i32, s: impl AsRef<[u8]>) {
         let s = s.as_ref();
-        self.tall(((WIDTH - width(s)) / 2).max(0), y, s);
+        self.tall(((self.width() - width(s)) / 2).max(0), y, s);
     }
 
     /// Text that does not fit in `max` pixels is cut short and ends in a dot.
@@ -239,12 +287,17 @@ impl Canvas {
 
     /// A solid bar across the top with a title in it.
     pub fn header(&mut self, title: impl AsRef<[u8]>) {
-        self.tall(4, 1, fit(title.as_ref(), WIDTH - 6));
-        self.invert(0, 0, WIDTH, HEADER_H);
+        self.tall(4, 1, fit(title.as_ref(), self.width() - 6));
+        self.invert(0, 0, self.width(), HEADER_H);
     }
 
-    /// `self` becomes the view part way between two screens. A positive `shift` moves left.
+    /// `self` becomes the view part way between two screens. A positive `shift` moves left. All of
+    /// them have the same edge up.
     pub fn slide(&mut self, from: &Canvas, to: &Canvas, shift: i32) {
+        self.1 = to.1;
+        if self.is_tall() {
+            return self.slide_tall(from, to, shift);
+        }
         let w = WIDTH as usize;
         let s = (shift.unsigned_abs() as usize).min(w);
         for ((d, f), t) in
@@ -256,6 +309,31 @@ impl Canvas {
             } else {
                 d[..s].copy_from_slice(&t[w - s..]);
                 d[s..].copy_from_slice(&f[..w - s]);
+            }
+        }
+    }
+}
+
+impl Canvas {
+    /// Sideways on a tall page is up or down in the bytes, so this moves whole columns of them.
+    fn slide_tall(&mut self, from: &Canvas, to: &Canvas, shift: i32) {
+        let w = WIDTH as usize;
+        let column = |c: &Canvas, x: usize| {
+            u64::from_le_bytes(core::array::from_fn(|band| c.0[band * w + x]))
+        };
+        let s = shift.unsigned_abs().min(HEIGHT as u32);
+        let rest = HEIGHT as u32 - s;
+        // The left of the page is the top of the bytes with the right edge up.
+        let to_top = (shift >= 0) == (to.1 == Edge::Right);
+        for x in 0..w {
+            let (f, t) = (column(from, x), column(to, x));
+            let bits = if to_top {
+                f.checked_shr(s).unwrap_or(0) | t.checked_shl(rest).unwrap_or(0)
+            } else {
+                f.checked_shl(s).unwrap_or(0) | t.checked_shr(rest).unwrap_or(0)
+            };
+            for (band, byte) in bits.to_le_bytes().into_iter().enumerate() {
+                self.0[band * w + x] = byte;
             }
         }
     }
@@ -424,4 +502,49 @@ fn line_end(s: &[u8], max: i32) -> usize {
         }
     }
     fit
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dots(c: &Canvas) -> impl Iterator<Item = (i32, i32)> + '_ {
+        (0..c.height()).flat_map(|y| (0..c.width()).map(move |x| (x, y))).filter(|&(x, y)| c.get(x, y))
+    }
+
+    #[test]
+    fn a_tall_page_reads_the_right_way_up() {
+        // Turned so that the left edge is up, the top left of the page is the bottom left.
+        for (up, corner) in [(Edge::Left, (0, 63)), (Edge::Right, (127, 0))] {
+            let mut c = Canvas::with_up(up);
+            c.set(0, 0);
+            assert_eq!(dots(&c.seen_from(Edge::Top)).collect::<Vec<_>>(), [corner]);
+            // Off the page is off the screen.
+            c.clear();
+            c.hline(64, 5, 30);
+            c.vline(5, 128, 30);
+            assert_eq!(dots(&c).count(), 0);
+        }
+    }
+
+    #[test]
+    fn slides_move_the_same_way_whichever_edge_is_up() {
+        for up in [Edge::Top, Edge::Left, Edge::Right] {
+            let (mut from, mut to) = (Canvas::with_up(up), Canvas::with_up(up));
+            from.small(3, 20, "FROM");
+            to.small(9, 40, "TO");
+            let w = from.width();
+            for shift in [-w, -w / 2, -5, 0, 1, 20, w] {
+                let mut c = Canvas::new();
+                c.slide(&from, &to, shift);
+                for y in 0..c.height() {
+                    for x in 0..w {
+                        let at = x + shift;
+                        let page = if (0..w).contains(&at) { &from } else { &to };
+                        assert_eq!(c.get(x, y), page.get(at.rem_euclid(w), y), "{up:?} {shift}");
+                    }
+                }
+            }
+        }
+    }
 }

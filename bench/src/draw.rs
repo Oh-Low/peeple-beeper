@@ -1,7 +1,7 @@
 //! Where everything goes in the window, and drawing it.
 
 use crate::sdl::{Color, Rect, Window};
-use beeper::canvas::{width, Canvas, Font, HEIGHT, WIDTH};
+use beeper::canvas::{width, Canvas, Edge, Font, HEIGHT, WIDTH};
 use beeper::gps::fix_at;
 use sim::{Field, Unit, UNITS_MAX};
 
@@ -21,7 +21,7 @@ const COMPASS_H: i32 = COMPASS * 3 + COMPASS_GAP * 2;
 const LINE: i32 = 16;
 const BUTTON_H: i32 = 22;
 const PANEL_H: i32 = PAD + COMPASS_H + 6 + LINE * 2 + 6 + BUTTON_H + 4 + BUTTON_H + PAD;
-pub const ROW_H: i32 = SCREEN_H + PANEL_H + 8;
+const ROW_H: i32 = SCREEN_H + PANEL_H + 8;
 
 pub const START_SIZE: (i32, i32) = (COLUMN_W * 3 + 24, TOP_BAR + ROW_H);
 pub const SMALLEST: (i32, i32) = (COLUMN_W + 24, TOP_BAR + SCREEN_H);
@@ -44,6 +44,8 @@ pub enum Spot {
     Shake(usize),
     Sky(usize),
     Sample(usize),
+    /// Onto its side, or back.
+    Turn(usize),
     /// Which way, in steps.
     Face(usize, i32),
     /// The rest of the panel under a pager.
@@ -53,6 +55,17 @@ pub enum Spot {
 pub struct Layout {
     columns: i32,
     scroll: i32,
+    /// Some pager is on its side, so every row has room for that.
+    tall: bool,
+}
+
+/// How a pager is seen in the window.
+fn edge_up(unit: &Unit) -> Edge {
+    unit.machine.up.unwrap_or(Edge::Top)
+}
+
+pub fn is_on_side(unit: &Unit) -> bool {
+    edge_up(unit) != Edge::Top
 }
 
 const ADD: Rect = Rect::new(12, 6, 72, 24);
@@ -60,18 +73,26 @@ const REMOVE: Rect = Rect::new(90, 6, 88, 24);
 
 impl Layout {
     /// As many pagers across as fit. The rest go on the next row.
-    pub fn new(window_w: i32, scroll: i32) -> Layout {
-        Layout { columns: (window_w / COLUMN_W).max(1), scroll }
+    pub fn new(window_w: i32, scroll: i32, tall: bool) -> Layout {
+        Layout { columns: (window_w / COLUMN_W).max(1), scroll, tall }
+    }
+
+    fn screen_h(&self) -> i32 {
+        if self.tall { SCREEN_W } else { SCREEN_H }
+    }
+
+    pub fn row_h(&self) -> i32 {
+        ROW_H - SCREEN_H + self.screen_h()
     }
 
     pub fn height(&self, units: usize) -> i32 {
-        TOP_BAR + (units as i32 + self.columns - 1) / self.columns * ROW_H
+        TOP_BAR + (units as i32 + self.columns - 1) / self.columns * self.row_h()
     }
 
     fn screen(&self, i: usize) -> Rect {
         let i = i as i32;
         let x = 12 + i % self.columns * COLUMN_W;
-        Rect::new(x, TOP_BAR + i / self.columns * ROW_H - self.scroll, SCREEN_W, SCREEN_H)
+        Rect::new(x, TOP_BAR + i / self.columns * self.row_h() - self.scroll, SCREEN_W, self.screen_h())
     }
 
     fn panel(&self, i: usize) -> Rect {
@@ -84,13 +105,13 @@ impl Layout {
     }
 
     /// The buttons under a pager.
-    fn buttons(&self, i: usize) -> [(Spot, Rect); 10] {
+    fn buttons(&self, i: usize) -> [(Spot, Rect); 11] {
         let p = self.panel(i);
         let step = COMPASS + COMPASS_GAP;
         let (west, north) = (p.x + (p.w - COMPASS - step) / 2, p.y + PAD);
         let way = |x, y| Rect::new(x, y, COMPASS, COMPASS);
 
-        let (switch_w, y) = ((p.w - 3 * 6) / 4, self.facing_y(i) - 4 - BUTTON_H);
+        let (switch_w, y) = ((p.w - 4 * 6) / 5, self.facing_y(i) - 4 - BUTTON_H);
         let switch = |n| Rect::new(p.x + n * (switch_w + 6), y, switch_w, BUTTON_H);
 
         const TURN_W: i32 = 28;
@@ -106,6 +127,7 @@ impl Layout {
             (Spot::Shake(i), switch(1)),
             (Spot::Sky(i), switch(2)),
             (Spot::Sample(i), switch(3)),
+            (Spot::Turn(i), switch(4)),
             (Spot::Face(i, -1), face(left)),
             (Spot::Face(i, 1), face(left + TURN_W + VALUE_W)),
         ]
@@ -130,12 +152,18 @@ pub fn draw(window: &Window, layout: &Layout, field: &Field, focus: usize) {
     window.begin();
     window.clear(BACKGROUND);
     for (i, unit) in field.units.iter().enumerate() {
-        let s = layout.screen(i);
+        let up = edge_up(unit);
+        let mut s = layout.screen(i);
+        if is_on_side(unit) {
+            s = Rect::new(s.x + (SCREEN_W - SCREEN_H) / 2, s.y, SCREEN_H, SCREEN_W);
+        } else {
+            s.h = SCREEN_H;
+        }
         if i == focus {
             window.fill(&[Rect::new(s.x - 3, s.y - 3, s.w + 6, s.h + 6)], FOCUS);
             window.fill(&[Rect::new(s.x - 2, s.y - 2, s.w + 4, s.h + 4)], BACKGROUND);
         }
-        draw_screen(window, s, &unit.machine.canvas);
+        draw_screen(window, s, &unit.machine.canvas.seen_from(up));
         draw_panel(window, layout, field, i);
     }
     // After the pagers, so a scrolled row passes under it.
@@ -145,9 +173,9 @@ pub fn draw(window: &Window, layout: &Layout, field: &Field, focus: usize) {
 fn draw_screen(window: &Window, at: Rect, canvas: &Canvas) {
     window.fill(&[at], PAPER);
     let mut ink = Vec::new();
-    for y in 0..HEIGHT {
+    for y in 0..canvas.height() {
         let mut x = 0;
-        while x < WIDTH {
+        while x < canvas.width() {
             let from = x;
             while canvas.get(x, y) {
                 x += 1;
@@ -199,6 +227,7 @@ fn button_label(spot: Spot, unit: &Unit) -> &'static str {
         Spot::Sky(_) if unit.sky => "sky",
         Spot::Sky(_) => "no sky",
         Spot::Sample(_) => "sample",
+        Spot::Turn(_) => "turn",
         Spot::Face(_, -1) => "-",
         Spot::Face(..) => "+",
         Spot::Add | Spot::Remove | Spot::Screen(_) | Spot::Panel(_) => "",
@@ -273,13 +302,16 @@ mod tests {
 
     #[test]
     fn every_button_can_be_clicked() {
-        let layout = Layout::new(START_SIZE.0, 0);
-        for i in 0..5 {
-            for (spot, at) in layout.buttons(i) {
-                assert_eq!(layout.spot((at.x + 1, at.y + 1), 5), Some(spot));
-                assert_eq!(layout.spot((at.x + at.w - 1, at.y + at.h - 1), 5), Some(spot));
+        for tall in [true, false] {
+            let layout = Layout::new(START_SIZE.0, 0, tall);
+            for i in 0..5 {
+                for (spot, at) in layout.buttons(i) {
+                    assert_eq!(layout.spot((at.x + 1, at.y + 1), 5), Some(spot));
+                    assert_eq!(layout.spot((at.x + at.w - 1, at.y + at.h - 1), 5), Some(spot));
+                }
             }
         }
+        let layout = Layout::new(START_SIZE.0, 0, false);
         assert_eq!(layout.spot((ADD.x, ADD.y), 5), Some(Spot::Add));
         assert_eq!(layout.spot((20, TOP_BAR + 5), 5), Some(Spot::Screen(0)));
     }

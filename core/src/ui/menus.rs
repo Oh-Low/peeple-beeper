@@ -1,9 +1,9 @@
 //! The main menu, the Peeple menu, and adding a contact.
 
-use super::chrome::{invert_cut, time_text};
+use super::chrome::{invert_cut, lines, picture_half, time_text};
 use super::{clock, find, Go, Screen, Ui};
 use crate::beeper::Link;
-use crate::canvas::{width, Canvas, WIDTH};
+use crate::canvas::{width, Canvas, Font, WIDTH};
 use crate::hal::{Battery, Hal};
 use crate::mascots;
 use crate::radio::pair::PairError;
@@ -106,22 +106,24 @@ fn draw_battery(c: &mut Canvas, battery: Option<Battery>) {
     c.tall(right - width(level), 1, level);
 }
 
-/// Fills the right half.
+/// Fills the half of the page for pictures.
 pub fn draw_mascot(c: &mut Canvas, mascot: usize) {
-    c.picture_boxed(mascots::ALL[mascot].picture, HALF, 0, HALF, HALF);
+    let (x, y) = picture_half(c);
+    c.picture_boxed(mascots::ALL[mascot].picture, x, y, HALF, HALF);
 }
 
 pub fn draw_pair(c: &mut Canvas, link: &Link, now: u32) {
     c.header("ADD");
     c.tall(2, 16, text!("{}s", link.pairing.left_ms(now).div_ceil(1000)));
-    c.tall(2, 28, "hold together");
+    let after = lines(c, Font::Tall, 2, 28, "hold together", 2) + 3;
     if let Some(dbm) = link.pairing.strength() {
-        c.tall(2, 40, text!("{dbm} dBm"));
+        c.tall(2, after, text!("{dbm} dBm"));
     }
-    match link.pairing.error {
-        Some(PairError::Timeout) => c.tall(2, 52, "timeout"),
-        Some(PairError::BookFull) => c.tall(2, 52, "book full"),
-        Some(PairError::TryAgain) => c.tall(2, 52, "ERROR: Try again"),
-        None => {}
-    }
+    let error = match link.pairing.error {
+        Some(PairError::Timeout) => "timeout",
+        Some(PairError::BookFull) => "book full",
+        Some(PairError::TryAgain) => "ERROR: Try again",
+        None => return,
+    };
+    lines(c, Font::Tall, 2, after + 12, error, 2);
 }
