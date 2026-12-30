@@ -61,7 +61,7 @@ Before any power, measure resistance to `GND` on `VSYS`, `+3V3`, and `+1V1`. Non
 
 `rp2350/` drives the chip and its pins, and `board/` drives the parts on them. There is no Pico SDK. `make rp2350` builds the pager, and `make flash-rp2350` copies it once the `RP2350` drive is mounted. `make rp2350-wire-test` and `make flash-rp2350-wire-test` do the same for the wire test.
 
-- **Clock.** The chip runs from the 12 MHz crystal, and SysTick keeps milliseconds. An early wire test hung while switching the system clock. Both images now make the switch a different way, which has not been confirmed. The backlight is lit before the switch, and the wire test buzzes the motor after it.
+- **Clock.** The processor runs at 150 MHz, made from the 12 MHz crystal by the system PLL, and SysTick keeps milliseconds. The serial port and the ADC stay on the crystal. The processor sleeps between turns of the main loop, up to 1 ms. An early wire test hung while switching the system clock, so the switch is made in two steps: to the crystal, then to the PLL. This works on the board, as of 2026-12-30. If the PLL fails, the backlight blinks. The backlight is lit before the switch, and the wire test buzzes the motor after it.
 - **Radio.** HT-RA62, an SX1262 like the Feather's, with the same setup list. SPI is driven in software on GPIO12 (MISO), GPIO14 (SCK), GPIO15 (MOSI). CS GPIO13, RESET GPIO16, BUSY GPIO17. DIO1 on GPIO18 is not used; the driver polls BUSY.
 - **Screen.** ST7567 on the same SPI pins. CS GPIO19, A0 GPIO20, RESET GPIO21. Backlight is a high on GPIO22.
 - **Controls.** Encoder A / B on GPIO6 / GPIO7, push on GPIO8, Back on GPIO9. All active low, with the internal pull-ups on. PEC11R, 24 pulses and 24 detents, one step per detent.
@@ -70,7 +70,7 @@ Before any power, measure resistance to `GND` on `VSYS`, `+3V3`, and `+1V1`. Non
 - **GPS.** UART0 at 9600, receive only on GPIO1. The ATGM336H sends `$GNRMC`; any talker is accepted. A low on GPIO2 powers it, the inverse of the Feather's enable. GPIO3 is reset and is never driven high. GPIO0 stays an input so U1 does not feed the module through RXD.
 - **Battery.** GPIO26 (ADC0) is half the cell. GPIO27 (ADC1) is USB present. Charge is 500 mA into 2000 mAh, not the Feather's 200 mA into 1200 mAh.
 - **Haptics.** Motor is a high on GPIO10. Piezo is GPIO11, PWM slice 5 channel B, at the note's frequency.
-- **Store.** The 100 KB NVM blob goes in the top 128 KB of the 2 MB flash, written through the boot ROM.
+- **Store.** The 100 KB NVM blob goes in the top 128 KB of the 2 MB flash, written through the boot ROM. After an erase or a write the ROM leaves the flash in its slowest reading mode, one line at a twelfth of the clock, and the program runs from that flash. So `flash.rs` puts back the mode that the ROM found at startup.
 - **Random.** The hardware TRNG, mixed with timer jitter in case it never fills.
 
 Spare pins: GPIO23–25, GPIO28, GPIO29.

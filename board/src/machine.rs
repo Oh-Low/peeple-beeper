@@ -112,10 +112,14 @@ impl<P: Port> Machine<P> {
     }
 
     pub(crate) fn has_passed(&self, watch: &mut Watch, us: u32) -> bool {
+        self.has_counted(watch, us * P::TICKS_PER_US)
+    }
+
+    fn has_counted(&self, watch: &mut Watch, ticks: u32) -> bool {
         let now = self.port.ticks();
         watch.ticks += P::ticks_between(watch.last, now);
         watch.last = now;
-        watch.ticks >= us * P::TICKS_PER_US
+        watch.ticks >= ticks
     }
 
     /// Too short to do anything else in.
@@ -147,8 +151,9 @@ impl<P: Port> Machine<P> {
     }
 
     fn spi_half(&self) {
-        if P::SPI_HALF_US > 0 {
-            self.pause_us(P::SPI_HALF_US);
+        if P::SPI_HALF_TICKS > 0 {
+            let mut watch = self.watch();
+            while !self.has_counted(&mut watch, P::SPI_HALF_TICKS) {}
         }
     }
 }

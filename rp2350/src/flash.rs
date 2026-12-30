@@ -21,7 +21,35 @@ pub struct Rom {
     erase: Erase,
     program: Program,
     forget: Plain,
-    start_reading: Plain,
+}
+
+/// How the flash is read. The ROM finds the fastest way that works when the chip starts, but leaves
+/// a very slow one after an erase or a write.
+struct Reading {
+    timing: u32,
+    shape: u32,
+    command: u32,
+    pads: [u32; 6],
+}
+
+const TIMING: *mut u32 = 0x400D_000C as *mut u32;
+const SHAPE: *mut u32 = 0x400D_0010 as *mut u32;
+const COMMAND: *mut u32 = 0x400D_0014 as *mut u32;
+/// The six pins between the processor and the flash.
+const FLASH_PADS: *mut u32 = 0x4004_0004 as *mut u32;
+
+impl Reading {
+    fn now() -> Reading {
+        // SAFETY: these are registers, and reading them changes nothing.
+        unsafe {
+            Reading {
+                timing: TIMING.read_volatile(),
+                shape: SHAPE.read_volatile(),
+                command: COMMAND.read_volatile(),
+                pads: core::array::from_fn(|i| FLASH_PADS.add(i).read_volatile()),
+            }
+        }
+    }
 }
 
 enum Job<'a> {
@@ -63,7 +91,6 @@ impl Rom {
                 erase: core::mem::transmute::<usize, Option<Erase>>(find(*b"RE"))?,
                 program: core::mem::transmute::<usize, Option<Program>>(find(*b"RP"))?,
                 forget: plain(*b"FC")?,
-                start_reading: plain(*b"CX")?,
             })
         }
     }
@@ -93,11 +120,12 @@ impl Rom {
         };
         // Through a pointer that the compiler cannot see into, since RAM is too far from flash
         // for an ordinary call.
-        let busy: unsafe extern "C" fn(&Rom, u32, *const u8) = core::hint::black_box(while_busy);
-        let rom = *self;
+        let busy: unsafe extern "C" fn(&Rom, &Reading, u32, *const u8) = core::hint::black_box(while_busy);
+        // Both on the stack, which is in RAM.
+        let (rom, reading) = (*self, Reading::now());
         // SAFETY: `at` is inside the store. The functions, the page, and `while_busy` are all in
         // ROM or RAM, and with interrupts off nothing else runs.
-        chip::without_interrupts(|| unsafe { busy(&rom, STORE + at, page) });
+        chip::without_interrupts(|| unsafe { busy(&rom, &reading, STORE + at, page) });
     }
 }
 
@@ -105,7 +133,7 @@ impl Rom {
 /// the ROM: no checks that could panic, and no loops that could become a call to `memcpy`.
 #[cfg_attr(target_os = "none", link_section = ".ram_code")]
 #[inline(never)]
-unsafe extern "C" fn while_busy(rom: &Rom, at: u32, page: *const u8) {
+unsafe extern "C" fn while_busy(rom: &Rom, reading: &Reading, at: u32, page: *const u8) {
     // SAFETY: promised by `run`.
     unsafe {
         (rom.connect)();
@@ -116,6 +144,17 @@ unsafe extern "C" fn while_busy(rom: &Rom, at: u32, page: *const u8) {
             (rom.program)(at, page, PAGE);
         }
         (rom.forget)();
-        (rom.start_reading)();
+        // Written out, since a loop could become a call.
+        FLASH_PADS.write_volatile(reading.pads[0]);
+        FLASH_PADS.add(1).write_volatile(reading.pads[1]);
+        FLASH_PADS.add(2).write_volatile(reading.pads[2]);
+        FLASH_PADS.add(3).write_volatile(reading.pads[3]);
+        FLASH_PADS.add(4).write_volatile(reading.pads[4]);
+        FLASH_PADS.add(5).write_volatile(reading.pads[5]);
+        TIMING.write_volatile(reading.timing);
+        SHAPE.write_volatile(reading.shape);
+        COMMAND.write_volatile(reading.command);
+        // So that the last of them has arrived before the next instruction comes from flash.
+        COMMAND.read_volatile();
     }
 }

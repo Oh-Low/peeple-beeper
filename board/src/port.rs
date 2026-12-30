@@ -43,8 +43,8 @@ pub enum Line {
 pub trait Port {
     const NAME: &'static str;
     const SENSORS: Sensors;
-    /// How long each half of an SPI clock lasts on top of the time the code takes.
-    const SPI_HALF_US: u32;
+    /// How long each half of an SPI clock lasts on top of the time the code takes, in ticks.
+    const SPI_HALF_TICKS: u32;
     /// From empty, on this board's battery and charger.
     const MINUTES_TO_FULL: u32;
 

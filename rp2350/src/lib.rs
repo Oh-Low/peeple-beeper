@@ -16,6 +16,8 @@ mod regs {
     pub const PIN_USES: Block = unsafe { Block::new(0x4002_8000) };
     pub const PADS: Block = unsafe { Block::new(0x4003_8000) };
     pub const CRYSTAL: Block = unsafe { Block::new(0x4004_8000) };
+    /// Makes a fast clock from the crystal's.
+    pub const PLL: Block = unsafe { Block::new(0x4005_0000) };
     pub const SERIAL: Block = unsafe { Block::new(0x4007_0000) };
     pub const ADC: Block = unsafe { Block::new(0x400A_0000) };
     /// Slice 5 of the PWM.
@@ -25,8 +27,13 @@ mod regs {
 }
 use regs::*;
 
-/// The crystal runs everything.
-const HZ: u32 = 12_000_000;
+/// The crystal. The serial port and the ADC run from it.
+const CRYSTAL_HZ: u32 = 12_000_000;
+/// The processor, and what it is rated for.
+const HZ: u32 = 150_000_000;
+/// The PWM counts this many a second. It cannot count far enough for a low note at full speed.
+const WAVE_HZ: u32 = HZ / WAVE_DIVIDE;
+const WAVE_DIVIDE: u32 = 10;
 const TICK: u32 = HZ / 1000;
 
 /// A pin, by its GPIO number. See docs/rp2350-connections.md.
@@ -134,12 +141,14 @@ pub fn tick() {
 
 /// Blinks the backlight forever. For when nothing else can be trusted.
 pub fn fault() -> ! {
+    /// Slow to blink if the clocks never sped up.
+    const BLINK: u32 = 5_000_000;
     pins::BACKLIGHT.hold(true);
     loop {
         pins::BACKLIGHT.put(true);
-        chip::spin(400_000);
+        chip::spin(BLINK);
         pins::BACKLIGHT.put(false);
-        chip::spin(400_000);
+        chip::spin(BLINK);
     }
 }
 
@@ -241,7 +250,8 @@ impl Chip {
         }
         RANDOM.at(0x108).write(0xFFFF_FFFF);
         RANDOM.at(0x10C).write(0);
-        RANDOM.at(0x130).write(256);
+        // One sample every 21 us. They are not random enough any closer.
+        RANDOM.at(0x130).write(256 * (HZ / CRYSTAL_HZ));
         RANDOM.at(0x12C).write(1);
         let start = self.now();
         while !RANDOM.at(0x110).has(1) {
@@ -300,6 +310,30 @@ fn start_clocks() {
     CLOCKS.at(0x6C).write(1 << 11 | 3 << 5);
     // The ADC, PWM, random numbers, and serial port.
     wake(1 << 0 | 1 << 16 | 1 << 25 | 1 << 26);
+    speed_up();
+}
+
+/// From the crystal's 12 MHz to 150: times 125, then divided by 5 and by 2.
+fn speed_up() {
+    const PART: u32 = 1 << 14;
+    const LOCKED: u32 = 1 << 31;
+    RESETS.at(0).set_bits(PART);
+    wake(PART);
+    PLL.at(0x00).write(1);
+    PLL.at(0x08).write(125);
+    // On, all but the dividers after it.
+    PLL.at(0x04).clear_bits(1 << 5 | 1 << 0);
+    if !PLL.at(0x00).wait_for(LOCKED) {
+        fault();
+    }
+    PLL.at(0x0C).write(5 << 16 | 2 << 12);
+    PLL.at(0x04).clear_bits(1 << 3);
+    // Choose it while the processor is still on the crystal, and only then change over.
+    CLOCKS.at(0x3C).clear_bits(0b111 << 5);
+    CLOCKS.at(0x3C).set_bits(1);
+    if !CLOCKS.at(0x44).wait_for(1 << 1) {
+        fault();
+    }
 }
 
 fn set_up_pins() {
@@ -355,8 +389,8 @@ impl Port for Chip {
         offset: (0, 0),
         turned: 0,
     };
-    /// At 12 MHz the program is slower than either part.
-    const SPI_HALF_US: u32 = 0;
+    /// The radio takes up to 16 MHz. With what the program adds, this is a few.
+    const SPI_HALF_TICKS: u32 = 10;
     /// Still the Feather's. This board has a larger battery and a faster charger.
     const MINUTES_TO_FULL: u32 = 360;
     const DATA_AT: u32 = 256;
@@ -444,13 +478,13 @@ impl Port for Chip {
             pins::PIEZO.drive(false);
             return;
         };
-        let last = (HZ / hz.max(1) as u32 - 1).clamp(40, 65535);
+        let last = (WAVE_HZ / hz.max(1) as u32 - 1).clamp(40, 65535);
         // While it sounds only the length changes. Stopping it would click.
         PIEZO_WAVE.at(0x10).write(last);
         PIEZO_WAVE.at(0x0C).write(last.div_ceil(2) << 16);
         if !self.buzzing {
             self.buzzing = true;
-            PIEZO_WAVE.at(0x04).write(1 << 4);
+            PIEZO_WAVE.at(0x04).write(WAVE_DIVIDE << 4);
             PIEZO_WAVE.at(0x08).write(0);
             PIEZO_WAVE.at(ON).write(1);
             pins::PIEZO.set_up(PAD_READ | PAD_4_MA, USE_WAVE);

@@ -351,7 +351,7 @@ impl Port for Chip {
         offset: (275, 45),
         turned: 21,
     };
-    const SPI_HALF_US: u32 = 1;
+    const SPI_HALF_TICKS: u32 = MHZ;
     /// 1200 mAh at 200 mA.
     const MINUTES_TO_FULL: u32 = 360;
     const DATA_AT: u32 = 8;

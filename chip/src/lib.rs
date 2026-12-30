@@ -89,6 +89,15 @@ pub fn barrier() {
     }
 }
 
+/// Stops the processor until the next interrupt, which saves power.
+pub fn rest() {
+    #[cfg(target_arch = "arm")]
+    // SAFETY: only waits.
+    unsafe {
+        core::arch::asm!("wfi", options(nomem, nostack, preserves_flags))
+    }
+}
+
 /// Runs `f` with interrupts off. Do not use it inside itself.
 #[inline(always)]
 pub fn without_interrupts<R>(f: impl FnOnce() -> R) -> R {

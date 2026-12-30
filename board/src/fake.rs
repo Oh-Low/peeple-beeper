@@ -220,7 +220,7 @@ impl Port for FakePort {
         offset: (0, 0),
         turned: 21,
     };
-    const SPI_HALF_US: u32 = 0;
+    const SPI_HALF_TICKS: u32 = 0;
     const MINUTES_TO_FULL: u32 = 360;
     const DATA_AT: u32 = 256;
     const TICKS_PER_US: u32 = 1;
