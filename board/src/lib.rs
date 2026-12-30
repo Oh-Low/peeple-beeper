@@ -45,6 +45,7 @@ pub struct Board<P> {
     /// The canvas has something the glass does not.
     dirty: bool,
     shown_at: u32,
+    contrast: i8,
     radio: Radio,
     motion: Motion,
     gauge: Gauge,
@@ -63,6 +64,7 @@ impl<P: Port> Board<P> {
             canvas: Canvas::new(),
             dirty: false,
             shown_at: 0,
+            contrast: 0,
             radio,
             motion,
             gauge: Gauge::new(),
@@ -169,6 +171,13 @@ impl<P: Port> Hal for Board<P> {
 
     fn backlight(&mut self, on: bool) {
         self.m.port.backlight(on);
+    }
+
+    fn contrast(&mut self, steps: i8) {
+        if steps != self.contrast {
+            self.contrast = steps;
+            Lcd::shift_contrast(&mut self.m, steps);
+        }
     }
 
     fn brightness(&mut self, percent: u8) {

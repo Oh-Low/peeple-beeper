@@ -325,10 +325,10 @@ fn a_ringtone_picked_by_name_still_loads() {
 /// songs take.
 fn with_12_beeple(saved: &[u8], songs: usize) -> Vec<u8> {
     const N: usize = beeper::mascots::COUNT;
-    // After the stats are the brightness, and an instrument for each song and ring. There is at
-    // most one song.
+    // After the stats are the brightness, an instrument for each song and ring, and the contrast.
+    // There is at most one song.
     let instruments = N + (songs > 1) as usize;
-    let saved = &saved[..saved.len() - instruments - 1 - N * STATS_BYTES];
+    let saved = &saved[..saved.len() - 1 - instruments - 1 - N * STATS_BYTES];
     let rings = saved.len() - N * 36;
     let steps = rings - songs - 8 - 2 * 4 * N;
     assert_eq!(saved[steps - 1] as usize, N);
@@ -515,6 +515,27 @@ fn an_instrument_is_kept_with_the_song_and_rings() {
     heard.sort();
     heard.dedup();
     assert_eq!(heard, [Note::Bb7.hz(), Note::D8.hz()]);
+}
+
+#[test]
+fn contrast_changes_as_the_knob_turns_and_is_kept() {
+    let mut bench = Bench::new(&[0]);
+    let ink = |bench: &Bench| bench.field.units[0].machine.contrast;
+    while bench.screen(0) != Screen::Settings {
+        bench.hands(0, "bdp");
+    }
+    while !bench.field.units[0].beeper.ui.is_on_contrast() {
+        bench.hands(0, "d");
+    }
+    bench.hands(0, "pd");
+    assert_eq!(ink(&bench), 1);
+    bench.hands(0, &"d".repeat(12));
+    assert_eq!(ink(&bench), 11);
+    bench.hands(0, &"u".repeat(33));
+    assert_eq!(ink(&bench), -20);
+    bench.hands(0, "dp");
+    // From the start, with no touch.
+    assert_eq!(ink(&bench.restart()), -19);
 }
 
 #[test]

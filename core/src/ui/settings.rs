@@ -16,13 +16,14 @@ const ZONE: usize = 4;
 const DARK: usize = 5;
 const LIGHT: usize = 6;
 const BRIGHT: usize = 7;
-const VIBE: usize = 8;
-const BEEP: usize = 9;
-pub const ROWS: usize = 10;
+const CONTRAST: usize = 8;
+const VIBE: usize = 9;
+const BEEP: usize = 10;
+pub const ROWS: usize = 11;
 
 static LABELS: [&str; ROWS] = [
     "BACK", "NAME", "TRACKING", "CLOCK BAT", "TIME ZONE", "DARK MODE", "BACKLIGHT",
-    "BRIGHTNESS", "VIBE TEST", "BEEP TEST",
+    "BRIGHTNESS", "CONTRAST", "VIBE TEST", "BEEP TEST",
 ];
 
 const RULE_X: i32 = 63;
@@ -70,7 +71,15 @@ impl Ui {
         self.settings.release();
     }
 
-    /// The one row that the C version does not have.
+    /// The rows that the C version does not have.
+    pub fn is_on_new_setting(&self) -> bool {
+        self.is_on_brightness() || self.is_on_contrast()
+    }
+
+    pub fn is_on_contrast(&self) -> bool {
+        self.screen == Screen::Settings && self.sel == CONTRAST
+    }
+
     pub fn is_on_brightness(&self) -> bool {
         self.screen == Screen::Settings && self.sel == BRIGHT
     }
@@ -90,6 +99,7 @@ impl Ui {
             match self.sel {
                 ZONE => self.zone = (self.zone + dir as i8).clamp(-12, 14),
                 BRIGHT => self.light.turn_bright(dir),
+                CONTRAST => self.light.turn_contrast(dir),
                 _ => self.light.mode = self.light.mode.turned(dir),
             }
         }
@@ -112,7 +122,7 @@ impl Ui {
             TRACKING => link.locate.open = !link.locate.open,
             STATUS => self.show_status = !self.show_status,
             DARK => self.dark = !self.dark,
-            ZONE | LIGHT | BRIGHT => self.settings.editing = !self.settings.editing,
+            ZONE | LIGHT | BRIGHT | CONTRAST => self.settings.editing = !self.settings.editing,
             VIBE => self.settings.vibe_since = Some(hal.now()),
             _ => self.settings.beeping = true,
         }
@@ -140,6 +150,8 @@ impl Ui {
             DARK => on(self.dark),
             LIGHT => text!("{}", self.light.mode.label()),
             BRIGHT => text!("{}%", self.light.bright),
+            CONTRAST if self.light.contrast == 0 => text!("0"),
+            CONTRAST => text!("{:+}", self.light.contrast),
             VIBE => on(self.settings.vibe_since.is_some()),
             BEEP => on(self.settings.beeping),
             _ => Text::EMPTY,
@@ -157,9 +169,9 @@ impl Ui {
         let first = (*first).min(ROWS - visible);
         let right = c.width() - 4;
 
-        // Close enough that every row fits when four values are under their labels.
-        let next_row = if tall { 9 } else { 10 };
-        let mut y = 12;
+        // Close enough that every row fits when three values are under their labels. The last one
+        // then goes up by 1.
+        let (mut y, next_row) = if tall { (11, 9) } else { (12, 10) };
         for row in (first..ROWS).take(visible) {
             c.small(4, y, LABELS[row]);
             let value = self.setting_value(link, row);
@@ -173,7 +185,7 @@ impl Ui {
             } else if row == self.sel {
                 invert_cut(c, 1, y - 1, if tall && !under { right - 2 - w } else { 61 }, 8);
             }
-            y = value_y + if under { 8 } else { next_row };
+            y = (value_y + if under { 8 } else { next_row }).min(c.height() - 7);
         }
         if !tall {
             c.vline(RULE_X, HEADER_H, c.height() - HEADER_H);

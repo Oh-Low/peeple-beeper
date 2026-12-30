@@ -214,6 +214,8 @@ pub trait Hal {
     /// How bright it looks when it is on, up to 100. Takes effect the next time it is turned on,
     /// which can be while it is on.
     fn brightness(&mut self, _percent: u8) {}
+    /// How much darker than usual the ink is, or lighter if it is below 0.
+    fn contrast(&mut self, _steps: i8) {}
 }
 
 /// 0 up to but not including `n`.

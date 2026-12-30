@@ -104,18 +104,22 @@ impl LightMode {
 
 /// In percent.
 const BRIGHT_AT_FIRST: u8 = 50;
+/// The screen can still be read at both ends, and it has no more steps above the last.
+const CONTRASTS: core::ops::RangeInclusive<i8> = -20..=11;
 
 pub struct Light {
     pub mode: LightMode,
     /// In percent, as it looks. Never 0, since `mode` has an off.
     pub bright: u8,
+    /// In steps from the usual.
+    pub contrast: i8,
     /// Lit until some time after this.
     lit: Option<u32>,
 }
 
 impl Light {
     pub const fn new() -> Self {
-        Light { mode: LightMode::On, bright: BRIGHT_AT_FIRST, lit: None }
+        Light { mode: LightMode::On, bright: BRIGHT_AT_FIRST, contrast: 0, lit: None }
     }
 
     /// Stops at both ends.
@@ -128,9 +132,19 @@ impl Light {
         self.bright = saved.filter(|n| (1..=100).contains(n)).unwrap_or(BRIGHT_AT_FIRST);
     }
 
+    pub fn turn_contrast(&mut self, dir: i32) {
+        let turned = self.contrast as i32 + dir;
+        self.contrast = turned.clamp(*CONTRASTS.start() as i32, *CONTRASTS.end() as i32) as i8;
+    }
+
+    pub fn load_contrast(&mut self, saved: i8) {
+        self.contrast = if CONTRASTS.contains(&saved) { saved } else { 0 };
+    }
+
     /// The pager was touched, or something arrived.
     pub fn wake(&mut self, hal: &mut dyn Hal) {
         self.lit = self.mode.window_ms().map(|_| hal.now());
+        hal.contrast(self.contrast);
         hal.brightness(self.bright);
         hal.backlight(self.mode != LightMode::Off);
     }

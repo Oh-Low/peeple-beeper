@@ -18,7 +18,7 @@ use crate::ui::Ui;
 use crate::util::{Name, Text};
 
 const MAGIC: [u8; 4] = *b"PB01";
-const VERSION: u8 = 23;
+const VERSION: u8 = 24;
 /// How many Beeple there were before version 20, which keeps the number.
 const FIRST_BEEPLE: usize = 12;
 /// Stands for a time, a mascot, or a signal strength that is not known.
@@ -176,6 +176,8 @@ fn write_all(w: &mut Writer, link: &Link, ui: &Ui) {
     w.u8(ui.light.bright);
 
     ui.songs.iter().chain(&ui.rings).for_each(|song| w.u8(song.instrument as u8));
+
+    w.u8(ui.light.contrast as u8);
 }
 
 // --- Reading ---
@@ -456,6 +458,10 @@ fn read_all(bytes: &[u8], mut keep: Option<(&mut Link, &mut Ui)>) -> Option<()> 
             let song = if i < n { &mut ui.songs[i] } else { &mut ui.rings[i - n] };
             song.instrument = instrument;
         }
+    }
+    let contrast = r.since(24, 0, Reader::u8)? as i8;
+    if let Some((_, ui)) = &mut keep {
+        ui.light.load_contrast(contrast);
     }
     r.left.is_empty().then_some(())
 }

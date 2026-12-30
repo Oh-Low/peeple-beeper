@@ -90,6 +90,7 @@ This has three results:
 | Heading | Tilt in degrees, whether the pager is still, whether the motor is running, and degrees clockwise from north |
 | Acceleration | Three axes in thousandths of a g, and whether the motor is running |
 | Backlight | On or off, and how bright, from 1 to 100 percent. A machine that cannot dim it ignores the second |
+| Contrast | Steps darker or lighter than usual |
 
 The motor disturbs the sensors, so both sensor services report when it runs and the product layer ignores them then.
 
@@ -429,6 +430,7 @@ A message that arrives during the send screen, a tracking notice, or while readi
 | DARK MODE | on, off. Inverts the whole screen |
 | BACKLIGHT | off, 30s, 1m, 5m, on |
 | BRIGHTNESS | 1% to 100% in steps of 1%, as it looks to the eye. 50% at first. It changes as the knob turns. The Feather cannot dim its backlight, so there it does nothing |
+| CONTRAST | -20 to +11, and 0 at first. How dark the ink is. It changes as the knob turns. Lower can lessen the gray streaks beside long black shapes |
 | VIBE TEST | Buzzes on and off every quarter second until you leave |
 | BEEP TEST | Plays a steady tone until you leave |
 
@@ -580,7 +582,7 @@ Each mascot rings with the last song that was open in the song maker while it wa
 
 ## 13. What is saved
 
-Everything is stored as one block of at most 100 KB. The current format is version 23. The C firmware reads only up to version 17. A new firmware must read all versions from 1 to 23, filling in defaults for whatever an older version lacks.
+Everything is stored as one block of at most 100 KB. The current format is version 24. The C firmware reads only up to version 17. A new firmware must read all versions from 1 to 24, filling in defaults for whatever an older version lacks.
 
 A block is used only if every part of it is valid and nothing is left over. Otherwise the pager starts fresh. It is written only when its contents change.
 
@@ -611,6 +613,7 @@ Numbers have their lowest byte first. Text is stored as a length byte and then i
 | 21 | For each mascot, friendship 2, in sixtieths of a point | 21 |
 | 22 | Brightness of the backlight, in percent | 22 |
 | 23 | The instrument of each saved song, then of the last song open with each mascot, as 0 to 5 in the order above | 23 |
+| 24 | Contrast, below 0 as two's complement | 24 |
 
 Outbox status is 0 for sending, 1 for sent, and 2 for failed. A message that was still being sent at power off loads as failed.
 

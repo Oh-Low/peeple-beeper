@@ -28,6 +28,11 @@ impl Lcd {
         Self::command(m, &[0xAF]);
     }
 
+    /// In steps of the fine setting from the usual.
+    pub fn shift_contrast<P: Port>(m: &mut Machine<P>, steps: i8) {
+        Self::set_contrast(m, RATIO, CONTRAST.saturating_add_signed(steps).min(0x3F));
+    }
+
     pub fn set_contrast<P: Port>(m: &mut Machine<P>, ratio: u8, contrast: u8) {
         Self::command(m, &[ratio, 0x81, contrast]);
     }
