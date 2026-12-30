@@ -50,6 +50,14 @@ enum Stunt {
 impl Stunt {
     const MS: u32 = 900;
 
+    /// Pressing the key again, or holding it, does not start the same move over. The raps come late
+    /// in theirs, so they would never be reached.
+    fn start(self, doing: Option<(Stunt, u32)>, now: u32) -> (Stunt, u32) {
+        doing
+            .filter(|&(stunt, since)| stunt == self && now.wrapping_sub(since) < Self::MS)
+            .unwrap_or((self, now))
+    }
+
     fn accel(self, elapsed: u32) -> (i16, i16, i16) {
         match self {
             Stunt::Flip => (0, 0, -1000),
@@ -237,11 +245,15 @@ impl Bench {
             Event::Letter(b' ') => {}
             Event::Letter(b'j') => self.turn(true),
             Event::Letter(b'k') => self.turn(false),
-            Event::Letter(b'f') if self.is_cracking() => self.stunt = Some((Stunt::Flip, sdl::ticks())),
-            Event::Letter(b's') if self.is_cracking() => self.stunt = Some((Stunt::Shake, sdl::ticks())),
-            Event::Letter(b't') if self.is_cracking() => self.stunt = Some((Stunt::Knock, sdl::ticks())),
+            Event::Letter(b'f') if self.is_cracking() => self.start_stunt(Stunt::Flip),
+            Event::Letter(b's') if self.is_cracking() => self.start_stunt(Stunt::Shake),
+            Event::Letter(b't') if self.is_cracking() => self.start_stunt(Stunt::Knock),
             Event::Letter(letter) => self.field.units[self.focus].beeper.ui.insert(letter),
         }
+    }
+
+    fn start_stunt(&mut self, stunt: Stunt) {
+        self.stunt = Some(stunt.start(self.stunt, sdl::ticks()));
     }
 
     /// Whether the pager in front has a lock to crack.
@@ -402,5 +414,26 @@ fn main() -> std::process::ExitCode {
             eprintln!("{message}");
             std::process::ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Stunt;
+
+    #[test]
+    fn a_held_key_still_raps_twice() {
+        let (mut doing, mut raps, mut was_up) = (None, 0, false);
+        for now in (0..Stunt::MS).step_by(16) {
+            let (stunt, since) = Stunt::Knock.start(doing, now);
+            doing = Some((stunt, since));
+            let up = stunt.accel(now - since).2 > 1000;
+            raps += (up && !was_up) as u32;
+            was_up = up;
+        }
+        assert_eq!(raps, 2);
+        // It can be done again, and another move takes over at once.
+        assert!(Stunt::Knock.start(doing, Stunt::MS) == (Stunt::Knock, Stunt::MS));
+        assert!(Stunt::Flip.start(doing, 100) == (Stunt::Flip, 100));
     }
 }

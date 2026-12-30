@@ -361,11 +361,11 @@ fn read_event(raw: &[u32; 32]) -> Option<Event> {
         0x400 if raw[4] & 1 != 0 => Event::Drag(raw[8] as i32),
         0x401 if first_byte(raw[4]) == 1 => Event::MouseDown,
         0x402 if first_byte(raw[4]) == 1 => Event::MouseUp,
-        0x403 => match (raw[5] as i32, f32::from_bits(raw[8])) {
-            (0, part) if part > 0.0 => Event::Wheel(1),
-            (0, part) if part < 0.0 => Event::Wheel(-1),
-            (0, _) => return None,
-            (n, _) => Event::Wheel(n),
+        // A trackpad sends many small parts of a click. SDL adds them up, and gives 0 until they make
+        // a whole one. Counting each part would turn the knob when a finger only rests there.
+        0x403 => match raw[5] as i32 {
+            0 => return None,
+            n => Event::Wheel(n),
         },
         _ => return None,
     })
@@ -403,4 +403,21 @@ pub fn local_time() -> [i32; 5] {
         localtime_r(&now, &mut tm);
     }
     [tm.year + 1900, tm.month + 1, tm.day, tm.hour, tm.min]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn part_of_a_click_does_not_turn_the_knob() {
+        let scroll = |whole: i32, part: f32| {
+            let mut raw = [0; 32];
+            (raw[0], raw[5], raw[8]) = (0x403, whole as u32, part.to_bits());
+            read_event(&raw)
+        };
+        assert!(scroll(0, 0.1).is_none() && scroll(0, -0.1).is_none());
+        assert!(scroll(1, 0.1) == Some(Event::Wheel(1)));
+        assert!(scroll(-3, -3.0) == Some(Event::Wheel(-3)));
+    }
 }
