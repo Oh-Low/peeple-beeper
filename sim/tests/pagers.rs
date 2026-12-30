@@ -474,15 +474,15 @@ fn brightness_changes_as_the_knob_turns_and_is_kept() {
     }
     assert_eq!(shines(&bench), 50);
     bench.hands(0, "pd");
-    assert_eq!(shines(&bench), 60);
-    bench.hands(0, "dddddddd");
+    assert_eq!(shines(&bench), 51);
+    bench.hands(0, &"d".repeat(52));
     assert_eq!(shines(&bench), 100);
-    bench.hands(0, "uuuuuuuuuuuu");
-    assert_eq!(shines(&bench), 10);
+    bench.hands(0, &"u".repeat(102));
+    assert_eq!(shines(&bench), 1);
     bench.hands(0, "ddp");
     let mut bench = bench.restart();
     bench.hands(0, "d");
-    assert_eq!(shines(&bench), 30);
+    assert_eq!(shines(&bench), 3);
 }
 
 #[test]

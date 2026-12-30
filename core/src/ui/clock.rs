@@ -103,7 +103,6 @@ impl LightMode {
 }
 
 /// In percent.
-const BRIGHT_STEP: u8 = 10;
 const BRIGHT_AT_FIRST: u8 = 50;
 
 pub struct Light {
@@ -121,14 +120,12 @@ impl Light {
 
     /// Stops at both ends.
     pub fn turn_bright(&mut self, dir: i32) {
-        let step = BRIGHT_STEP as i32;
-        self.bright = (self.bright as i32 + dir * step).clamp(step, 100) as u8;
+        self.bright = (self.bright as i32 + dir).clamp(1, 100) as u8;
     }
 
-    /// Anything but a step of the setting is as it was at first.
+    /// Anything out of range is as it was at first.
     pub fn load_bright(&mut self, saved: Option<u8>) {
-        let known = saved.filter(|n| (BRIGHT_STEP..=100).contains(n) && n.is_multiple_of(BRIGHT_STEP));
-        self.bright = known.unwrap_or(BRIGHT_AT_FIRST);
+        self.bright = saved.filter(|n| (1..=100).contains(n)).unwrap_or(BRIGHT_AT_FIRST);
     }
 
     /// The pager was touched, or something arrived.

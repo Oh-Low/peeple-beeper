@@ -89,7 +89,7 @@ This has three results:
 | GPS power | On or off |
 | Heading | Tilt in degrees, whether the pager is still, whether the motor is running, and degrees clockwise from north |
 | Acceleration | Three axes in thousandths of a g, and whether the motor is running |
-| Backlight | On or off, and how bright, from 10 to 100 percent. A machine that cannot dim it ignores the second |
+| Backlight | On or off, and how bright, from 1 to 100 percent. A machine that cannot dim it ignores the second |
 
 The motor disturbs the sensors, so both sensor services report when it runs and the product layer ignores them then.
 
@@ -428,7 +428,7 @@ A message that arrives during the send screen, a tracking notice, or while readi
 | TIME ZONE | GMT−12 to GMT+14, whole hours |
 | DARK MODE | on, off. Inverts the whole screen |
 | BACKLIGHT | off, 30s, 1m, 5m, on |
-| BRIGHTNESS | 10% to 100% in steps of 10%, as it looks to the eye. 50% at first. It changes as the knob turns. The Feather cannot dim its backlight, so there it does nothing |
+| BRIGHTNESS | 1% to 100% in steps of 1%, as it looks to the eye. 50% at first. It changes as the knob turns. The Feather cannot dim its backlight, so there it does nothing |
 | VIBE TEST | Buzzes on and off every quarter second until you leave |
 | BEEP TEST | Plays a steady tone until you leave |
 

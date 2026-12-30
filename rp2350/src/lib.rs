@@ -585,16 +585,20 @@ impl Port for Chip {
     }
 
     fn backlight(&mut self, on: bool) {
-        const PULSE: u32 = WAVE_HZ / LIGHT_HZ;
+        // Counted at full speed, so that each percent is a different length.
+        const PULSE: u32 = HZ / LIGHT_HZ;
+        // 80 ns. Much less than this and the transistor would hardly turn on.
+        const LEAST: u32 = PULSE / 500;
         if !on {
             pins::BACKLIGHT.drive(false);
             LIGHT_WAVE.at(0x00).write(0);
             return;
         }
-        LIGHT_WAVE.at(0x04).write(WAVE_DIVIDE << 4);
+        LIGHT_WAVE.at(0x04).write(1 << 4);
         LIGHT_WAVE.at(0x10).write(PULSE - 1);
         // To the eye, a quarter of the light is about half as bright.
-        LIGHT_WAVE.at(0x0C).write(PULSE * self.bright * self.bright / 10_000);
+        let on_for = LEAST + (PULSE - LEAST) * self.bright * self.bright / 10_000;
+        LIGHT_WAVE.at(0x0C).write(on_for);
         LIGHT_WAVE.at(0x00).write(1);
         pins::BACKLIGHT.set_up(PAD_READ | PAD_4_MA, USE_WAVE);
     }
