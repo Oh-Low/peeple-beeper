@@ -3,8 +3,9 @@
 use super::chrome::{framed, framed_width, lines, picture_half, time_text, Time};
 use super::{clock, find, Go, Screen, Ui};
 use crate::beeper::Link;
-use crate::canvas::{width, Canvas, Font, WIDTH};
+use crate::canvas::{width, Canvas, Font, Picture, WIDTH};
 use crate::hal::{Battery, Hal};
+use crate::art;
 use crate::mascots;
 use crate::radio::pair::PairError;
 use crate::util::{text, Text};
@@ -92,7 +93,7 @@ impl Ui {
                 Ordering::Greater => c.tall(4, y - up + 13 - pitch, label),
             }
         }
-        draw_mascot(c, self.mascot);
+        draw_framed(c, mascots::ALL[self.mascot].picture);
     }
 }
 
@@ -116,8 +117,9 @@ fn draw_raised(c: &mut Canvas, y: i32, right: i32) {
 
 /// The time and the battery, each in a frame, side by side.
 fn draw_status(c: &mut Canvas, time: Time, battery: Option<Battery>) {
-    /// Between the shadow of one frame and the next.
-    const GAP: i32 = 2;
+    /// Between the shadow of one frame and the next. Any more and the time left to charge would
+    /// touch the mascot's frame.
+    const GAP: i32 = 1;
     let mut left = 1;
     for s in [time_text(time), battery_text(battery)] {
         framed(c, left, 0, s);
@@ -132,6 +134,8 @@ fn battery_text(battery: Option<Battery>) -> Label {
         Some(Battery { percent: percent @ ..=99, charging: true, minutes: minutes @ 1.. }) => {
             match minutes {
                 60.. => text!("{percent}% {}h", (minutes + 30) / 60),
+                // A space would put it against the mascot's frame.
+                10.. => text!("{percent}%{minutes}m"),
                 _ => text!("{percent}% {minutes}m"),
             }
         }
@@ -143,6 +147,57 @@ fn battery_text(battery: Option<Battery>) -> Label {
 pub fn draw_mascot(c: &mut Canvas, mascot: usize) {
     let (x, y) = picture_half(c);
     c.picture_boxed(mascots::ALL[mascot].picture, x, y, HALF, HALF);
+}
+
+/// The picture of a mascot, with its ink centered in the frame. It shows only inside the inner line.
+fn draw_framed(c: &mut Canvas, p: &Picture) {
+    /// Left empty at the right edge of a wide page.
+    const MARGIN: i32 = 2;
+    const MIDDLE: i32 = HALF / 2;
+    let (mut left, top) = picture_half(c);
+    // A tall page has no room to spare. A wide one has some for a wider frame.
+    let extra = if c.is_tall() { 0 } else { 2 };
+    if !c.is_tall() {
+        left -= MARGIN + extra;
+    }
+    // The middle column is repeated to make it wider.
+    let frame = |x: i32, y: i32| {
+        let x = if x > MIDDLE { (x - extra).max(MIDDLE) } else { x };
+        art::BEEPLE_FRAME.ink(x, y)
+    };
+    // Inside is from the middle out to the first ink, sideways and then along each column.
+    let inside = |ink: &dyn Fn(i32) -> bool| {
+        let first = (0..MIDDLE).rev().find(|&n| ink(n)).map_or(0, |n| n + 1);
+        (first, (MIDDLE..HALF + extra).find(|&n| ink(n)).unwrap_or(HALF))
+    };
+    let across = inside(&|x| frame(x, MIDDLE));
+    let down = inside(&|y| frame(MIDDLE, y));
+    // How far to move the ink of the picture to put as much space before it as after it.
+    let column = |x: i32| (0..p.height).any(|y| p.ink(x, y));
+    let row = |y: i32| (0..p.width).any(|x| p.ink(x, y));
+    let dx = centering(across, p.width, column);
+    let dy = centering(down, p.height, row);
+    for x in 0..HALF + extra {
+        let (from, to) = if (across.0..across.1).contains(&x) {
+            inside(&|y| frame(x, y))
+        } else {
+            (HALF, HALF)
+        };
+        for y in 0..HALF {
+            let ink = if (from..to).contains(&y) {
+                p.ink(x - dx, y - dy)
+            } else {
+                frame(x, y)
+            };
+            c.put(left + x, top + y, ink);
+        }
+    }
+}
+
+fn centering(room: (i32, i32), size: i32, has_ink: impl Fn(i32) -> bool) -> i32 {
+    let first = (0..size).find(|&n| has_ink(n)).unwrap_or(0);
+    let end = (0..size).rev().find(|&n| has_ink(n)).map_or(size, |n| n + 1);
+    (room.0 + room.1 - first - end).div_euclid(2)
 }
 
 pub fn draw_pair(c: &mut Canvas, link: &Link, now: u32) {
