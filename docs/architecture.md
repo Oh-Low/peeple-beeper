@@ -57,6 +57,7 @@ One step (`Beeper::tick`) never waits. The board calls it over and over.
 - **Frame layouts** must match on every pager. The C version can still talk to this one.
 - **Radio preamble** in `board/src/radio.rs` must be at least as long on a listening pager as on a sending one.
 - **The stack** on the Feather is about 60 KB, because the pager's data takes 189 of its 256 KB. Do not build a `Link` or `Ui` in a local variable. `sim/tests/stack.rs` checks this.
+- **Restarting the RP2350 for an update** happens between turns of the main loop. In the middle of a save it would lose everything that was saved. See `restart_if_asked` in `rp2350/src/lib.rs`.
 - **Code that writes the RP2350's flash** runs from RAM, and may not call anything that is in flash. See `rp2350/src/flash.rs`.
 
 ## Tests

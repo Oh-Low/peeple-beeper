@@ -24,6 +24,7 @@ fn run(chip: Chip) -> ! {
     let mut board = Board::start(chip);
     loop {
         board.step(beeper);
+        rp2350::restart_if_asked();
         // Nothing changes until the next thousandth of a second.
         chip::rest();
     }

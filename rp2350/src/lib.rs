@@ -3,6 +3,7 @@
 #![no_std]
 
 mod flash;
+mod usb;
 
 use board::{In, InputQueue, Inputs, Line, Out, Port, Ring, Sensors, Switches};
 use chip::{Block, Slot};
@@ -119,6 +120,61 @@ static READY: AtomicBool = AtomicBool::new(false);
 static NOW: AtomicU32 = AtomicU32::new(0);
 static GPS_IN: Ring<512> = Ring::new();
 
+static USB: Slot<usb::Usb> = Slot::new(usb::Usb::new());
+/// How many times in a row the plug was looked at and not there.
+static UNPLUGGED: AtomicU32 = AtomicU32::new(0);
+/// The computer has asked for a restart.
+static RESTART: AtomicBool = AtomicBool::new(false);
+static NOTHING_TO_LOSE: AtomicBool = AtomicBool::new(false);
+
+/// Restarts as the `RP2350` drive if the computer has asked. Call it between turns of the main
+/// loop: a restart in the middle of a save loses everything that was saved.
+pub fn restart_if_asked() {
+    if RESTART.load(Ordering::Relaxed) {
+        restart();
+    }
+}
+
+/// For a program that never saves. It can be restarted at any moment.
+pub fn restart_any_time() {
+    NOTHING_TO_LOSE.store(true, Ordering::Relaxed);
+}
+
+fn restart() -> ! {
+    chip::without_interrupts(|| {
+        flash::restart_as_drive();
+        // It takes a hundredth of a second.
+        loop {
+            chip::spin(1000);
+        }
+    })
+}
+
+/// USB, a thousand times a second.
+fn tick_usb() {
+    /// Longer than the slowest save. The main loop is stuck if it has not restarted by then.
+    const STUCK_MS: u32 = 15_000;
+    static WAITED: AtomicU32 = AtomicU32::new(0);
+    // SAFETY: only this interrupt uses it, but for `start`, which is done before `READY`, and
+    // `fault`, after which there are no more interrupts.
+    let usb = unsafe { USB.get() };
+    if UNPLUGGED.load(Ordering::Relaxed) >= 5 {
+        usb.stop();
+    } else {
+        usb.start();
+    }
+    if usb.poll() {
+        RESTART.store(true, Ordering::Relaxed);
+    }
+    if RESTART.load(Ordering::Relaxed) {
+        let waited = WAITED.load(Ordering::Relaxed) + 1;
+        WAITED.store(waited, Ordering::Relaxed);
+        if waited > STUCK_MS || NOTHING_TO_LOSE.load(Ordering::Relaxed) {
+            restart();
+        }
+    }
+}
+
 /// Called a thousand times a second.
 pub fn tick() {
     let now = NOW.load(Ordering::Relaxed).wrapping_add(1);
@@ -136,20 +192,32 @@ pub fn tick() {
         };
         // SAFETY: only this interrupt uses it, and it does not interrupt itself.
         unsafe { SWITCHES.get() }.sample(now, switches, &INPUTS);
+        tick_usb();
     }
 }
 
-/// Blinks the backlight forever. For when nothing else can be trusted.
+/// Blinks the backlight forever. For when nothing else can be trusted. New firmware can still be
+/// put on over USB, if that had started.
 pub fn fault() -> ! {
     /// Slow to blink if the clocks never sped up.
     const BLINK: u32 = 5_000_000;
-    pins::BACKLIGHT.hold(true);
-    loop {
-        pins::BACKLIGHT.put(true);
-        chip::spin(BLINK);
-        pins::BACKLIGHT.put(false);
-        chip::spin(BLINK);
-    }
+    const LOOKS: u32 = 100;
+    chip::without_interrupts(|| {
+        // SAFETY: with interrupts off, and nothing to go back to, nobody else is using it.
+        let usb = unsafe { USB.get() };
+        pins::BACKLIGHT.hold(true);
+        let mut lit = false;
+        loop {
+            lit = !lit;
+            pins::BACKLIGHT.put(lit);
+            for _ in 0..LOOKS {
+                chip::spin(BLINK / LOOKS);
+                if usb.poll() {
+                    flash::restart_as_drive();
+                }
+            }
+        }
+    })
 }
 
 /// Everything a program needs around its `fn(Chip) -> !`.
@@ -210,6 +278,8 @@ impl Chip {
         start_clocks();
         set_up_pins();
         start_gps();
+        // SAFETY: the tick leaves it alone until `READY`.
+        unsafe { USB.get() }.start();
         READY.store(true, Ordering::Release);
         ADC.at(0).write(1);
         let mut chip = Chip {
@@ -313,21 +383,29 @@ fn start_clocks() {
     speed_up();
 }
 
-/// From the crystal's 12 MHz to 150: times 125, then divided by 5 and by 2.
-fn speed_up() {
-    const PART: u32 = 1 << 14;
+/// Makes a fast clock from the crystal's 12 MHz: that many times faster, then divided twice.
+/// Returns whether it runs.
+fn start_clock(pll: Block, part: u32, times: u32, divide: (u32, u32)) -> bool {
     const LOCKED: u32 = 1 << 31;
-    RESETS.at(0).set_bits(PART);
-    wake(PART);
-    PLL.at(0x00).write(1);
-    PLL.at(0x08).write(125);
+    RESETS.at(0).set_bits(part);
+    wake(part);
+    pll.at(0x00).write(1);
+    pll.at(0x08).write(times);
     // On, all but the dividers after it.
-    PLL.at(0x04).clear_bits(1 << 5 | 1 << 0);
-    if !PLL.at(0x00).wait_for(LOCKED) {
+    pll.at(0x04).clear_bits(1 << 5 | 1 << 0);
+    if !pll.at(0x00).wait_for(LOCKED) {
+        return false;
+    }
+    pll.at(0x0C).write(divide.0 << 16 | divide.1 << 12);
+    pll.at(0x04).clear_bits(1 << 3);
+    true
+}
+
+/// Up to 150 MHz.
+fn speed_up() {
+    if !start_clock(PLL, 1 << 14, 125, (5, 2)) {
         fault();
     }
-    PLL.at(0x0C).write(5 << 16 | 2 << 12);
-    PLL.at(0x04).clear_bits(1 << 3);
     // Choose it while the processor is still on the crystal, and only then change over.
     CLOCKS.at(0x3C).clear_bits(0b111 << 5);
     CLOCKS.at(0x3C).set_bits(1);
@@ -506,7 +584,12 @@ impl Port for Chip {
     }
 
     fn on_usb(&mut self) -> bool {
-        self.analog_mv(1).is_some_and(|mv| mv > 1500)
+        // With no reading it could still be plugged in, so USB stays as it is.
+        let Some(mv) = self.analog_mv(1) else { return false };
+        let on = mv > 1500;
+        let missed = if on { 0 } else { UNPLUGGED.load(Ordering::Relaxed).saturating_add(1) };
+        UNPLUGGED.store(missed, Ordering::Relaxed);
+        on
     }
 
     fn store_read(&self, at: u32, out: &mut [u8]) {

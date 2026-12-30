@@ -38,7 +38,6 @@ define flash
 endef
 
 FEATHER_HOW := Double-tap the reset button on the Feather.
-RP2350_HOW := Hold BOOTSEL (SW3) while plugging in USB, or hold it and tap RESET (SW4).
 
 feather:
 	$(call image,feather,pager,$(FEATHER_TARGET))
@@ -59,10 +58,10 @@ flash-feather-wire-test: feather-wire-test
 	$(call flash,feather-wire-test,FTHR840BOOT,$(FEATHER_HOW))
 
 flash-rp2350: rp2350
-	$(call flash,rp2350-pager,RP2350,$(RP2350_HOW))
+	sh tools/flash-rp2350.sh build/rp2350-pager.uf2
 
 flash-rp2350-wire-test: rp2350-wire-test
-	$(call flash,rp2350-wire-test,RP2350,$(RP2350_HOW))
+	sh tools/flash-rp2350.sh build/rp2350-wire-test.uf2
 
 preview:
 	python3 tools/art-preview-extension/package.py

@@ -14,6 +14,7 @@ fn main() {
 
 /// The buzz says that the clocks run, so a blank screen after it is the screen's own fault.
 fn run(mut chip: Chip) -> ! {
+    rp2350::restart_any_time();
     chip.buzz_motor(150);
     board::wire_test(chip)
 }

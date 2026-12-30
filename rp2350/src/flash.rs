@@ -1,4 +1,5 @@
-//! Saves, in the top 128 KB of the flash. The chip's own ROM knows how to write it.
+//! Saves, in the top 128 KB of the flash, and restarting to replace the program in the rest of it.
+//! The chip's own ROM knows how to do both.
 //!
 //! The program runs from the same flash, and it cannot be read while it is written. So the part
 //! that writes runs from RAM, with interrupts off, and touches nothing else.
@@ -68,6 +69,37 @@ pub fn read(at: u32, out: &mut [u8]) {
     }
 }
 
+type Lookup = unsafe extern "C" fn(code: u32, mask: u32) -> usize;
+
+/// Finds one of the ROM's functions by its two-letter name, or 0.
+///
+/// # Safety
+///
+/// Only on an RP2350.
+unsafe fn find(name: [u8; 2]) -> usize {
+    /// For ARM, in secure mode.
+    const KIND: u32 = 4;
+    // SAFETY: the ROM keeps the address of its lookup function here.
+    unsafe {
+        let at = core::hint::black_box(0x16usize) as *const u16;
+        let lookup: Lookup = core::mem::transmute(at.read_volatile() as usize);
+        lookup(u16::from_le_bytes(name) as u32, KIND)
+    }
+}
+
+/// Restarts the chip as a drive, in about 10 ms. It does what holding BOOTSEL does.
+pub fn restart_as_drive() {
+    type Restart = unsafe extern "C" fn(how: u32, wait_ms: u32, a: u32, b: u32) -> i32;
+    const AS_DRIVE: u32 = 2;
+    // SAFETY: the function has the shape the datasheet says, and 0 is `None`. Nothing runs after
+    // the restart that could miss what was in memory.
+    unsafe {
+        if let Some(restart) = core::mem::transmute::<usize, Option<Restart>>(find(*b"RB")) {
+            restart(AS_DRIVE, 10, 0, 0);
+        }
+    }
+}
+
 impl Rom {
     /// Looks the functions up by their two-letter names.
     ///
@@ -75,15 +107,9 @@ impl Rom {
     ///
     /// Only on an RP2350, and only once.
     pub unsafe fn find() -> Option<Rom> {
-        type Lookup = unsafe extern "C" fn(code: u32, mask: u32) -> usize;
-        /// For ARM, in secure mode.
-        const KIND: u32 = 4;
-        // SAFETY: the ROM keeps the address of its lookup function here. A lookup gives the
-        // address of a function that has the shape the datasheet says, or 0, which is `None`.
+        // SAFETY: a lookup gives the address of a function that has the shape the datasheet says,
+        // or 0, which is `None`.
         unsafe {
-            let at = core::hint::black_box(0x16usize) as *const u16;
-            let lookup: Lookup = core::mem::transmute(at.read_volatile() as usize);
-            let find = |name: [u8; 2]| lookup(u16::from_le_bytes(name) as u32, KIND);
             let plain = |name| core::mem::transmute::<usize, Option<Plain>>(find(name));
             Some(Rom {
                 connect: plain(*b"IF")?,

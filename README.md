@@ -25,7 +25,7 @@ make feather-wire-test        # build/feather-wire-test.uf2
 
 Put `flash-` in front of any of the last four to also copy it to a board.
 
-- **RP2350:** hold BOOTSEL (SW3) while plugging in USB, or hold it and tap RESET (SW4). A drive named `RP2350` appears.
+- **RP2350:** plug it into a Mac. The command restarts the pager for the update by itself. If it finds no pager, as with firmware from before 2026-12-30, hold BOOTSEL (SW3) and tap RESET (SW4), then run it again.
 - **Feather:** double-tap the reset button. A drive named `FTHR840BOOT` appears.
 
 The RP2350 layout can be ordered. [Read this first](docs/rp2350-bringup.md#before-ordering).
