@@ -2,7 +2,7 @@
 
 A 128×64 LoRa pager, in Rust. One program runs in a desktop window, on the Feather nRF52840 breadboard, and on the RP2350 board (v3, `hardware/rp2350`).
 
-This is a rewrite of the C version. It uses the same radio protocol and the same saved data, so the two can page each other, and a board keeps its contacts when it changes over.
+This is a rewrite of the C version. It uses the same radio protocol, so the two can page each other. It reads the C version's saved data, so a board keeps its contacts when it changes over. The C version cannot read data saved by this one.
 
 **It has not been run on either board yet.** Start with the wire test.
 

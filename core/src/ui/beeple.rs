@@ -141,7 +141,7 @@ impl Ui {
             match self.beeple.game {
                 FISHING => self.fishing.start(hal),
                 FARMING => self.farming.start(now),
-                _ => self.music.start(now),
+                _ => self.music.play(&self.rings[self.mascot], now),
             }
         }
         Go::Stay
@@ -194,12 +194,16 @@ impl Ui {
 
     pub(super) fn tick_music(&mut self, hal: &mut dyn Hal) {
         match self.screen {
-            Screen::Beeple => self.music.tick(hal),
+            Screen::Beeple if self.music.open => {
+                self.song_open = true;
+                return self.music.tick(hal);
+            }
             Screen::NameSong | Screen::PickSong => {}
             // Under a notice it stops sounding but stays open.
             _ if self.held.is_some() => {}
             _ => self.music.open = false,
         }
+        self.keep_ringtone();
     }
 
     // --- Songs ---
@@ -236,6 +240,16 @@ impl Ui {
         chrome::list(c, self.songs.len(), self.sel, chrome::LIST_ROWS, |c, i, y| {
             c.small(2, y, self.songs[i].name)
         });
+    }
+
+    // --- Ringtones ---
+
+    /// The last song open with a mascot is what it rings with. This waits until the song maker is
+    /// left or covered, since every change is a write to flash.
+    pub(super) fn keep_ringtone(&mut self) {
+        if core::mem::take(&mut self.song_open) {
+            self.rings[self.mascot] = self.music.song(Name::EMPTY);
+        }
     }
 
     // --- Drawing ---

@@ -394,7 +394,7 @@ Turning the knob flips to the next or previous message. In the Outbox list, pres
 
 ### Alerts
 
-A new message takes over the screen with a 250 ms buzz, an 80 ms tone, a 400 ms flash, and the backlight. It shows the sender's mascot, name, time, and text. If the mascot is unknown it shows a spider.
+A new message takes over the screen with a 250 ms buzz, the ringtone or an 80 ms tone, a 400 ms flash, and the backlight. It shows the sender's mascot, name, time, and text. If the mascot is unknown it shows a spider.
 
 If several messages are waiting, they are shown oldest first, as "BEEP 1/3" and so on. Press opens the message, and Back clears it. After the last one the pager returns to exactly where it was, including music. A fishing or farming game in progress ends.
 
@@ -480,11 +480,18 @@ A grid of 16 beats and 9 notes. It loops while it is edited.
 | Key | Cm, C, Am, G, D, Em, F, F Lydian |
 | Save, Load | Up to 16 songs with names of up to 15 characters |
 
-Saving under an existing name replaces that song. Saving a 17th drops the oldest. Changing the key keeps the pattern and changes its notes. The song being edited is lost at power off unless it is saved.
+Saving under an existing name replaces that song. Saving a 17th drops the oldest. Changing the key keeps the pattern and changes its notes. The song maker opens with the last song that was open with the chosen mascot, saved or not. Changes are kept when the song maker is left, when Save or Load opens, or when a notice covers it. A change made after that is lost at power off.
+
+### Ringtones
+
+Each mascot rings with the last song that was open in the song maker while it was the chosen one. The song does not have to be saved. With no notes, as at first, the plain 80 ms tone plays.
+
+- A new message, a tracking question, and a tracking warning all play the ringtone of the owner's chosen mascot. The sender's mascot does not matter.
+- It plays once, from the first note of the song to the last. A turn, a press, or Back stops it. Another notice starts it over.
 
 ## 13. What is saved
 
-Everything is stored as one block of at most 100 KB. The current format is version 17. A new firmware must read all versions from 1 to 17, filling in defaults for whatever an older version lacks.
+Everything is stored as one block of at most 100 KB. The current format is version 19. The C firmware reads only up to version 17. A new firmware must read all versions from 1 to 19, filling in defaults for whatever an older version lacks.
 
 A block is used only if every part of it is valid and nothing is left over. Otherwise the pager starts fresh. It is written only when its contents change.
 
@@ -509,6 +516,7 @@ Numbers have their lowest byte first. Text is stored as a length byte and then i
 | 15 | Today's steps in the same form, then: day known, minute of the day 2, time zone | 13 |
 | 16 | Date of today's steps: year 2, month, day | 14 |
 | 17 | Number of songs. Each: name, tempo, key, slide, then 2 for each of the 16 beats | 15 |
+| 18 | For each of the 12 mascots, the last song open with it, in the same form with no name. Version 18 had only the name of a saved song | 18 |
 
 Outbox status is 0 for sending, 1 for sent, and 2 for failed. A message that was still being sent at power off loads as failed.
 
@@ -571,7 +579,7 @@ Each board has a separate small program that checks the wiring without the pager
 - **An art converter** turns PNG pictures into the screen's format. An editor extension previews them.
 - **An image packer** makes the file that is dragged onto a board to install the firmware.
 - **Automated tests** cover GPS, messages, pairing, relaying, locating, storage, screens, and the board drivers, on simulated parts.
-- **A side-by-side test** gives this firmware and the earlier C firmware the same random input and compares every screen, sound, and saved byte.
+- **A side-by-side test** gives this firmware and the earlier C firmware the same random input and compares every screen, sound, and saved byte. It leaves out ringtones, which came later, and checks the song maker on its own.
 - **3D cases** exist for several versions of the hardware.
 
 The tests run on simulated hardware. They do not cover the code that is particular to each chip.

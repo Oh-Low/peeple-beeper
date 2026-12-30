@@ -3,7 +3,7 @@
 use beeper::gps::Offset;
 use beeper::hal::{Date, Knob, WallClock};
 use beeper::ui::Screen;
-use parity::Pair;
+use parity::{without_rings, Pair};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -24,7 +24,7 @@ impl Dice {
 
 /// Ways to get from the main menu to somewhere chance seldom goes: `d` and `u` turn the knob, `p`
 /// presses, `b` is Back, and a letter in capitals is typed. Each waits for the last to finish.
-const TRIPS: [&str; 16] = [
+const TRIPS: [&str; 12] = [
     "ppp",             // Send a quick message.
     "ppup",            // Write one.
     "dddppp",          // Locate someone.
@@ -35,10 +35,6 @@ const TRIPS: [&str; 16] = [
     "ddddpddpp",
     "ddddpddpdp",      // Farming.
     "ddddpddpdp",
-    "ddddpddpup",      // Music.
-    "ddddpddpupHIuuup",
-    "ddddpddpupuupHIuup",
-    "ddddpddpupuuup",
     "ddddpdpd",        // Stats.
     "dddddpdp",        // Open tracking.
 ];
@@ -73,7 +69,7 @@ fn run(seed: u64, steps: u32, seen: &mut HashMap<String, u32>) {
     let mut trips = [""; 3];
     for step in 0..steps {
         if restarts && step % 1500 == 1499 {
-            let saved: Vec<_> = pair.field.units.iter().map(|u| u.machine.saved.clone()).collect();
+            let saved: Vec<_> = pair.field.units.iter().map(|u| without_rings(&u.machine.saved)).collect();
             let clock = pair.clock;
             pair = Pair::new(&places, &saved);
             pair.clock = clock;
@@ -377,4 +373,53 @@ fn old_save(dice: &mut Dice, version: u8) -> Vec<u8> {
         }
     }
     out
+}
+
+/// One pager writes, saves, and loads songs at random until it leaves the song maker.
+#[test]
+fn both_versions_make_the_same_songs() {
+    const RUNS: u64 = 60;
+    let _turn = TURN.lock();
+    let (mut steps, mut named, mut loaded) = (0, 0, 0);
+    for seed in 1..=RUNS {
+        let mut dice = Dice(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let mut pair = Pair::new(&[Offset { north: 0, east: 0 }], &[]);
+        pair.music = true;
+        pair.tick(0);
+        for key in "ddddpddpup".chars() {
+            pair.knob(0, match key {
+                'd' => Knob::Clockwise,
+                'u' => Knob::CounterClockwise,
+                _ => Knob::Press,
+            });
+            for _ in 0..20 {
+                pair.tick(16);
+                pair.check();
+            }
+        }
+        for _ in 0..6000 {
+            match dice.roll(100) {
+                0..=9 => pair.knob(0, Knob::Clockwise),
+                10..=16 => pair.knob(0, Knob::CounterClockwise),
+                17..=22 => {
+                    pair.knob(0, Knob::Press);
+                    pair.knob(0, Knob::Release);
+                }
+                23 if dice.one_in(2) => pair.back(0),
+                24 => pair.key(0, Some((b'a' + dice.roll(26) as u8) as char)),
+                _ => {}
+            }
+            pair.tick([16, 16, 33, 7][dice.roll(4) as usize]);
+            pair.check();
+            // Left. Opening it again would show that this version keeps the song for each mascot.
+            if pair.is_on_music(0) {
+                break;
+            }
+            steps += 1;
+            named += (pair.screen(0) == Screen::NameSong) as u32;
+            loaded += (pair.screen(0) == Screen::PickSong) as u32;
+        }
+    }
+    println!("{steps} steps, {named} naming a song, {loaded} picking one");
+    assert!(steps > 10_000 && named > 0 && loaded > 0);
 }

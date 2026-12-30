@@ -1,5 +1,10 @@
 //! The C pagers and these, fed the same things at the same times.
+//!
+//! Ringtones came after the C version. The last song open with a mascot is now kept, and plays for
+//! a notice. So the song maker opens only if `music` is set, for a pager that is alone and keeps its
+//! mascot, and the kept songs are taken off the end of the save.
 
+use beeper::canvas::Canvas;
 use beeper::gps::Offset;
 use beeper::hal::{Date, Knob, WallClock};
 use beeper::ui::Screen;
@@ -26,6 +31,21 @@ mod c {
     }
 }
 
+/// The last version the C pagers can read.
+const C_VERSION: u8 = 17;
+/// Each has no name, so a length of 0, then three settings and the beats.
+const RINGS_BYTES: usize = beeper::mascots::COUNT * (1 + 3 + 2 * 16);
+
+/// A save as the C version would write it.
+pub fn without_rings(saved: &[u8]) -> Vec<u8> {
+    let mut out = saved.to_vec();
+    if out.get(4).is_some_and(|&version| version > C_VERSION) {
+        out.truncate(out.len() - RINGS_BYTES);
+        out[4] = C_VERSION;
+    }
+    out
+}
+
 /// The C code keeps its pagers in one place, so only one of these can exist at a time.
 pub struct Pair {
     pub field: Field,
@@ -33,6 +53,11 @@ pub struct Pair {
     pub clock: WallClock,
     /// Until when each pager's screen may show the C version's numbers that are not a time.
     garbled: Vec<u32>,
+    /// Whether the knob was turned since the last tick, and until when that can be sliding.
+    turned: Vec<bool>,
+    sliding: Vec<u32>,
+    /// Whether a press may open the song maker.
+    pub music: bool,
     /// What was done, to print when the two differ.
     pub log: Vec<String>,
 }
@@ -47,7 +72,17 @@ impl Pair {
             field.add_stranger(&((b'A' + i as u8) as char).to_string(), place, |_| blob);
         }
         let clock = WallClock { time: Some((0, 0)), date: None };
-        let mut pair = Pair { field, now: 0, clock, garbled: vec![0; places.len()], log: Vec::new() };
+        let n = places.len();
+        let mut pair = Pair {
+            field,
+            now: 0,
+            clock,
+            garbled: vec![0; n],
+            turned: vec![false; n],
+            sliding: vec![0; n],
+            music: false,
+            log: Vec::new(),
+        };
         (0..places.len()).for_each(|i| pair.place(i, places[i], true));
         pair
     }
@@ -77,7 +112,26 @@ impl Pair {
         unsafe { c::c_accel(i as c_int, accel.is_some(), x as c_int, y as c_int, z as c_int) };
     }
 
+    /// Whether the Games tab is on Music, so that a press might open it.
+    pub fn is_on_music(&self, i: usize) -> bool {
+        const ICON: (i32, i32) = (23, 34);
+        let canvas = &self.field.units[i].machine.canvas;
+        let mut icon = Canvas::new();
+        icon.rows(ICON.0, ICON.1, &beeper::sketches::MUSIC);
+        let same = |x, y| canvas.get(x, y) == icon.get(x, y);
+        let dark = !same(ICON.0, ICON.1);
+        (ICON.1..ICON.1 + 19).all(|y| (ICON.0..ICON.0 + 20).all(|x| same(x, y) != dark))
+    }
+
     pub fn knob(&mut self, i: usize, event: Knob) {
+        let on_beeple = self.screen(i) == Screen::Beeple;
+        let moving = self.turned[i] || self.now < self.sliding[i];
+        match event {
+            // It could be on its way to Music.
+            Knob::Press if !self.music && on_beeple && (moving || self.is_on_music(i)) => return,
+            Knob::Clockwise | Knob::CounterClockwise => self.turned[i] = true,
+            _ => {}
+        }
         self.log.push(format!("{i} {event:?}"));
         self.field.units[i].machine.push_knob(event);
         let event = match event {
@@ -130,6 +184,9 @@ impl Pair {
         let d = self.clock.date.unwrap_or(Date { year: 0, month: 0, day: 0 });
         for i in 0..self.field.units.len() {
             self.field.tick(i, self.now, self.clock);
+            if std::mem::take(&mut self.turned[i]) {
+                self.sliding[i] = self.now + 200;
+            }
             if std::env::var("TRACE").is_ok() {
                 self.log.push(format!("    {i} at {}: {:?}", self.now, self.screen(i)));
             }
@@ -157,12 +214,13 @@ impl Pair {
             }
             let mut len = 0;
             let saved = unsafe { std::slice::from_raw_parts(c::c_saved(i as c_int, &mut len), len) };
-            if m.saved != saved {
-                let at = m.saved.iter().zip(saved).position(|(a, b)| a != b);
+            let ours = without_rings(&m.saved);
+            if ours != saved {
+                let at = ours.iter().zip(saved).position(|(a, b)| a != b);
                 self.fail(i, &format!(
                     "saves of {} and {len} bytes, at {at:?}\nRust: {}\nC:    {}",
-                    m.saved.len(),
-                    m.saved.escape_ascii(),
+                    ours.len(),
+                    ours.escape_ascii(),
                     saved.escape_ascii()
                 ));
             }

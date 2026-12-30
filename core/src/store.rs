@@ -1,5 +1,5 @@
-//! What is kept while the pager is off. Section 13 of the master document lists the format, and
-//! the C version reads and writes the same one.
+//! What is kept while the pager is off. Section 13 of the master document lists the format. The C
+//! version stopped at version 17, so it cannot read what this one writes.
 
 use crate::beeper::Link;
 use crate::contacts::{Contact, CONTACTS_MAX, SAVED_MAX};
@@ -13,10 +13,10 @@ use crate::ui::clock::{LightMode, Stamp};
 use crate::ui::mail::{Received, Sent, State, KEPT_MAX};
 use crate::ui::steps::{Day, Tally};
 use crate::ui::Ui;
-use crate::util::Text;
+use crate::util::{Name, Text};
 
 const MAGIC: [u8; 4] = *b"PB01";
-const VERSION: u8 = 17;
+const VERSION: u8 = 19;
 /// Stands for a time, a mascot, or a signal strength that is not known.
 const NO_TIME: u8 = 255;
 const NO_MASCOT: u8 = 255;
@@ -158,7 +158,7 @@ fn write_all(w: &mut Writer, link: &Link, ui: &Ui) {
     w.raw(&[day.month, day.day]);
 
     w.u8(ui.songs.len() as u8);
-    for song in ui.songs.iter() {
+    for song in ui.songs.iter().chain(&ui.rings) {
         w.text(&song.name);
         w.raw(&[song.bpm, song.key, song.slide]);
         song.beats.iter().for_each(|&beat| w.u16(beat));
@@ -396,6 +396,15 @@ fn read_all(bytes: &[u8], mut keep: Option<(&mut Link, &mut Ui)>) -> Option<()> 
         let song = r.song()?;
         if let Some((_, ui)) = &mut keep {
             ui.songs.push(song);
+        }
+    }
+    for i in 0..mascots::COUNT {
+        // Version 18 had the name of a saved song.
+        let name: Name = if r.version == 18 { r.text()? } else { Name::EMPTY };
+        let ring = r.since(19, Song::EMPTY, Reader::song)?;
+        if let Some((_, ui)) = &mut keep {
+            let named = ui.songs.iter().find(|s| !name.is_empty() && s.name == name);
+            ui.rings[i] = Song { name: Name::EMPTY, ..*named.unwrap_or(&ring) };
         }
     }
     r.left.is_empty().then_some(())

@@ -276,7 +276,7 @@ fn run() -> Result<(), String> {
 
     let (w, h) = draw::START_SIZE;
     let window = Window::open("Peeple Beeper", w, h, draw::SMALLEST)?;
-    // Apart from the C version's saves, which are in the same format.
+    // Apart from the C version's saves, since it cannot read these.
     let folder = match picture {
         Some(_) => None,
         None => sdl::save_folder("Peeple", "Beeper Rust").map(PathBuf::from),

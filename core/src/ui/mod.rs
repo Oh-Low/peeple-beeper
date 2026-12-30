@@ -16,8 +16,10 @@ pub mod steps;
 use crate::beeper::Link;
 use crate::canvas::{Canvas, WIDTH};
 use crate::contacts::{NodeId, QuickMessages};
-use crate::games::{farming::Farming, fishing::Fishing, music::Music, music::Songs};
+use crate::games::music::{Music, Ring, Song, Songs};
+use crate::games::{farming::Farming, fishing::Fishing};
 use crate::hal::{Hal, Knob, Note};
+use crate::mascots;
 use crate::util::{elapsed, Name, Newest};
 use beeple::BeeplePage;
 use clock::Light;
@@ -119,6 +121,11 @@ pub struct Ui {
     farming: Farming,
     music: Music,
     pub songs: Songs,
+    /// The last song open with each mascot, which it rings with. One with no notes is the plain beep.
+    pub rings: [Song; mascots::COUNT],
+    /// The song maker has been showing since `rings` was last brought up to date.
+    song_open: bool,
+    ring: Ring,
     pub steps: Steps,
 
     /// Show the time and battery above the menus.
@@ -155,6 +162,9 @@ impl Ui {
             farming: Farming::new(),
             music: Music::new(),
             songs: Songs::new(),
+            rings: [Song::EMPTY; mascots::COUNT],
+            song_open: false,
+            ring: Ring::new(),
             steps: Steps::new(),
             show_status: true,
             zone: 0,
@@ -222,12 +232,16 @@ impl Ui {
         }
     }
 
-    /// Buzzes and beeps, and stops the tests in Settings from doing the same.
+    /// Buzzes and rings, and stops the tests in Settings from doing the same.
     fn announce(&mut self, hal: &mut dyn Hal) {
         self.settings.release();
         self.settings.stop_tests(hal);
         hal.vibe(250);
-        hal.tone(Note::B7, 80);
+        self.ring.stop(hal);
+        self.keep_ringtone();
+        if !self.ring.start(&self.rings[self.mascot], hal.now()) {
+            hal.tone(Note::B7, 80);
+        }
         self.light.wake(hal);
     }
 
@@ -246,6 +260,7 @@ impl Ui {
             self.fishing.expire(hal);
         }
         self.tick_music(hal);
+        self.ring.tick(hal);
     }
 
     // --- Knob and Back ---
@@ -255,6 +270,7 @@ impl Ui {
         self.end_slide(hal.now());
         if hal.back() {
             touched = true;
+            self.ring.stop(hal);
             let before = self.screen;
             self.back(link, hal);
             if before == Screen::PickMessage && self.screen == Screen::PickContact {
@@ -268,6 +284,10 @@ impl Ui {
         }
         while let Some(event) = hal.knob() {
             touched = true;
+            // Letting go does not count, since the press may have been before the notice.
+            if event != Knob::Release {
+                self.ring.stop(hal);
+            }
             match event {
                 Knob::Clockwise => self.turn(link, hal, 1),
                 Knob::CounterClockwise => self.turn(link, hal, -1),

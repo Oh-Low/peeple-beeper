@@ -16,7 +16,7 @@ pub mod hal;
 pub mod mascots;
 mod motion;
 pub mod radio;
-mod sketches;
+pub mod sketches;
 mod store;
 pub mod ui;
 pub mod util;

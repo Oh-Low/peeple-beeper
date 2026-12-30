@@ -1,7 +1,7 @@
 //! What the master document promises, on simulated pagers.
 
 use beeper::gps::Offset;
-use beeper::hal::{Knob, WallClock};
+use beeper::hal::{Knob, Note, WallClock};
 use beeper::ui::mail::State;
 use beeper::ui::Screen;
 use sim::Field;
@@ -178,4 +178,139 @@ fn a_reset_forgets_everything() {
     unit.beeper.reset(&mut unit.machine);
     assert!(unit.machine.saved.is_empty());
     assert!(unit.beeper.link.contacts.is_empty());
+}
+
+/// Steps until the buzzer of pager 1 starts, then lists each pitch and how long it lasts.
+fn listen(bench: &mut Bench) -> Vec<(u16, u32)> {
+    let mut heard: Vec<(u16, u32)> = Vec::new();
+    for _ in 0..4000 / STEP_MS {
+        bench.run(STEP_MS);
+        let hz = bench.field.units[1].machine.sound.hz(bench.now);
+        match heard.last_mut() {
+            Some((last, ms)) if *last == hz => *ms += STEP_MS,
+            None if hz == 0 => {}
+            _ => heard.push((hz, STEP_MS)),
+        }
+    }
+    heard.retain(|&(hz, _)| hz != 0);
+    heard
+}
+
+/// Opens the song maker from the main menu.
+const TO_MUSIC: &str = "ddddpddpup";
+
+/// Pager 1 writes two notes with the first mascot, and leaves without saving the song.
+fn with_ringtone() -> Bench {
+    let mut bench = Bench::new(&[0, 75]);
+    bench.hands(1, TO_MUSIC);
+    // Two notes, back to the side menu, and out of the song maker, the tab, and the page.
+    bench.hands(1, "ppbbbbbb");
+    assert_eq!(bench.screen(1), Screen::Menu);
+    bench
+}
+
+#[test]
+fn a_message_rings_with_the_song_of_the_chosen_mascot() {
+    let mut bench = with_ringtone();
+    let send = |bench: &mut Bench| {
+        [Knob::Press; 3].into_iter().for_each(|k| {
+            bench.field.units[0].machine.push_knob(k);
+            // Quiet between presses, and too short for the message to arrive.
+            bench.run(if bench.screen(0) == Screen::PickMessage { STEP_MS } else { 220 });
+        });
+    };
+    send(&mut bench);
+    let heard = listen(&mut bench);
+    assert_eq!(heard.len(), 2, "each note once: {heard:?}");
+    assert!(heard.iter().all(|&(hz, ms)| hz == Note::D8.hz() && ms > 650), "{heard:?}");
+
+    // Another mascot has the plain beep.
+    bench.hands(1, "b");
+    bench.field.units[1].beeper.ui.mascot = 1;
+    // From the send screen to the outbox, the menu, and up to Compose.
+    bench.hands(0, "bbuu");
+    send(&mut bench);
+    let heard = listen(&mut bench);
+    assert!(matches!(heard[..], [(hz, ms)] if hz == Note::B7.hz() && ms < 100), "{heard:?}");
+}
+
+#[test]
+fn a_touch_stops_the_ringtone_and_letting_go_does_not() {
+    let mut bench = with_ringtone();
+    bench.hands(0, "ppp");
+    let ringing = |bench: &Bench| bench.field.units[1].machine.sound.hz(bench.now) != 0;
+    assert!(ringing(&bench));
+    bench.field.units[1].machine.push_knob(Knob::Release);
+    bench.run(STEP_MS);
+    assert!(ringing(&bench));
+    bench.field.units[1].machine.push_knob(Knob::Clockwise);
+    bench.run(STEP_MS);
+    assert!(!ringing(&bench));
+    assert!(listen(&mut bench).is_empty());
+    assert_eq!(bench.screen(1), Screen::Alert);
+}
+
+#[test]
+fn a_ringtone_is_kept_after_a_restart() {
+    let mut bench = with_ringtone().restart();
+    bench.hands(0, "ppp");
+    assert_eq!(bench.field.units[1].machine.sound.hz(bench.now), Note::D8.hz());
+}
+
+#[test]
+fn a_message_during_the_song_maker_rings_with_what_is_there() {
+    let mut bench = Bench::new(&[0, 75]);
+    bench.hands(1, TO_MUSIC);
+    // The knob is on the grid. Pause, so that only the ringtone can sound.
+    bench.hands(1, "ppbbbp");
+    bench.hands(0, "ppp");
+    assert_eq!(bench.screen(1), Screen::Alert);
+    assert_eq!(bench.field.units[1].machine.sound.hz(bench.now), Note::D8.hz());
+}
+
+#[test]
+fn the_song_maker_opens_with_the_song_of_the_chosen_mascot() {
+    let mut bench = with_ringtone();
+    let notes = |bench: &Bench, i: usize| bench.field.units[1].beeper.ui.rings[i].beats;
+    let first = notes(&bench, 0);
+    assert_eq!(first[..3], [1, 1, 0]);
+
+    // Another mascot starts with none, and leaves the first one's alone.
+    bench.field.units[1].beeper.ui.mascot = 1;
+    bench.hands(1, "u");
+    bench.hands(1, "d");
+    let ui = &bench.field.units[1].beeper.ui;
+    assert_eq!(ui.screen(), Screen::Menu);
+    bench.hands(1, "pddpp");
+    bench.hands(1, "pbbbbb");
+    assert_eq!(bench.screen(1), Screen::Menu);
+    assert_eq!((notes(&bench, 0), notes(&bench, 1)[..2].to_vec()), (first, vec![1, 0]));
+
+    // Taking the notes out again goes back to the beep.
+    bench.field.units[1].beeper.ui.mascot = 0;
+    bench.hands(1, "pddpp");
+    bench.hands(1, "ppbbbbbb");
+    assert_eq!(notes(&bench, 0), [0; 16]);
+}
+
+#[test]
+fn a_ringtone_picked_by_name_still_loads() {
+    let mut bench = Bench::new(&[0, 75]);
+    bench.hands(1, TO_MUSIC);
+    // The same two notes, saved as "E".
+    bench.hands(1, "ppbbbuuppuuup");
+    bench.hands(1, "bbbb");
+    let ui = &bench.field.units[1].beeper.ui;
+    assert_eq!((ui.songs.len(), ui.songs[0].name.as_bytes()), (1, &b"E"[..]));
+
+    // As version 18 had it: the name for the first mascot, and none for the other 11.
+    let saved = &mut bench.field.units[1].machine.saved;
+    saved.truncate(saved.len() - 12 * 36);
+    saved[4] = 18;
+    saved.extend([1, b'E']);
+    saved.extend([0; 11]);
+    let bench = bench.restart();
+    let ui = &bench.field.units[1].beeper.ui;
+    assert_eq!(ui.rings[0].beats, ui.songs[0].beats);
+    assert_eq!(ui.rings[1].beats, [0; 16]);
 }
